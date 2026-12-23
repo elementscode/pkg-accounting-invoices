@@ -1,16 +1,21 @@
 import "./style.css";
-import type { AgingFilter, InvoicesData, InvoicesFilter, StateFilter } from "./index";
+import type { InvoicesData, InvoicesFilter } from "./index";
 import { Badge, BadgeLink } from "@elements/ui/badge";
 import { ButtonLink } from "@elements/ui/button";
-import { Empty, EmptyContent } from "@elements/ui/empty";
 import { Icon } from "@elements/ui/icon";
+import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
+import { Tabs, TabsList, TabsTriggerLink } from "@elements/ui/tabs";
+import { Toolbar } from "@elements/ui/toolbar";
 import {
   AGING_BUCKETS,
   Aging,
   AgingBucket,
+  AgingFilter,
   Invoice,
   InvoiceState,
+  InvoiceTab,
   agingBucketName,
   formatDay,
   formatMoney,
@@ -30,7 +35,7 @@ interface Figure {
 }
 
 interface Tab {
-  state: StateFilter;
+  state: InvoiceTab;
   label: string;
 }
 
@@ -50,9 +55,14 @@ const TABS: Tab[] = [
 
 const FILTERS: (keyof InvoicesFilter)[] = ["state", "aging", "month", "client"];
 
-/* The address of the list with a filter changed. An empty filter is left
-   out of the address. */
-function listUrl(path: string, filter: InvoicesFilter, change: Partial<InvoicesFilter>): string {
+/* The address of the list with a filter changed, at a page. An empty filter
+   and the first page are left out of the address. */
+function listUrl(
+  path: string,
+  filter: InvoicesFilter,
+  change: Partial<InvoicesFilter>,
+  page: number = 1,
+): string {
   const next: InvoicesFilter = { ...filter, ...change };
   const parts: string[] = [];
 
@@ -60,6 +70,10 @@ function listUrl(path: string, filter: InvoicesFilter, change: Partial<InvoicesF
     if (next[name] !== "") {
       parts.push(`${name}=${encodeURIComponent(next[name])}`);
     }
+  }
+
+  if (page > 1) {
+    parts.push(`page=${page}`);
   }
 
   if (parts.length === 0) {
@@ -174,16 +188,18 @@ function dayOrDash(day: string | null): string {
   return formatDay(day);
 }
 
-function sum(invoices: Invoice[], pick: (invoice: Invoice) => number): number {
-  return invoices.reduce((total, invoice) => total + pick(invoice), 0);
-}
-
-function count(invoices: Invoice[]): string {
-  if (invoices.length === 1) {
+/* How many invoices the filter matches, over every page. */
+function count(total: number): string {
+  if (total === 1) {
     return "1 invoice";
   }
 
-  return `${invoices.length} invoices`;
+  return `${total.toLocaleString("en-US")} invoices`;
+}
+
+/* The value of a tab in the row of tabs. The tab of every invoice is "all". */
+function tabValue(state: InvoiceTab): string {
+  return state === "" ? "all" : state;
 }
 
 /**
@@ -196,11 +212,19 @@ function count(invoices: Invoice[]): string {
   data: InvoicesData,
 )>
   <div class="accounting-invoices-list stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Accounting</p>
-      <h1>Invoices</h1>
-      <p class="lede">What clients owe, and every invoice sent to them.</p>
-    </header>
+    <PageHeader
+      label="Accounting"
+      title={data.title}
+      description="What clients owe, and every invoice sent to them."
+    >
+      <Tabs value={tabValue(data.filter.state)}>
+        <TabsList label="Invoices by state">
+          <TabsTriggerLink e:for={tab of TABS} value={tabValue(tab.state)} href={tabUrl(data, tab)}>
+            {tab.label}
+          </TabsTriggerLink>
+        </TabsList>
+      </Tabs>
+    </PageHeader>
 
     <nav class="accounting-invoices-aging" aria-label="What clients owe, by how late it is">
       <a
@@ -215,19 +239,19 @@ function count(invoices: Invoice[]): string {
       </a>
     </nav>
 
-    <div class="stack is-md">
-      <nav class="accounting-invoices-tabs tab-list" aria-label="Invoices by state">
-        <a
-          e:for={tab of TABS}
-          class={["tab", data.filter.state === tab.state && "is-active"]}
-          href={tabUrl(data, tab)}
-          aria-current={current(data.filter.state === tab.state)}
-        >
-          {tab.label}
-        </a>
-      </nav>
-
-      <div class="accounting-invoices-filters cluster is-sm">
+    <TableFrame
+      page={data.page}
+      pageSize={data.pageSize}
+      total={data.total}
+      href={(page: number) => listUrl(data.path, data.filter, {}, page)}
+      filtered={filtered(data)}
+      paginationLabel="Pages of invoices"
+      emptyTitle="No invoices yet."
+      emptyDescription="An invoice is listed here when one is made for a client. A draft can be changed until it is sent."
+      filteredTitle="No invoices match."
+      filteredDescription="Remove a filter, or look at every invoice."
+    >
+      <Toolbar slot="toolbar" role="group" label="The filters that are set" summary={count(data.total)}>
         <BadgeLink
           e:for={chip of chips(data)}
           href={chip.href}
@@ -237,33 +261,11 @@ function count(invoices: Invoice[]): string {
         >
           {chip.label} <Icon name="x" />
         </BadgeLink>
-        <span e:if={chips(data).length === 0} class="accounting-invoices-filters-none">{count(data.invoices)}</span>
-      </div>
+      </Toolbar>
 
-      <Empty
-        e:if={data.invoices.length === 0 && filtered(data)}
-        variant="outline"
-        class="flex-none"
-        title="No invoices match."
-        description="Remove a filter, or look at every invoice."
-      >
-        <Icon slot="icon" name="file-text" />
-        <EmptyContent>
-          <ButtonLink href={data.path}>Show every invoice</ButtonLink>
-        </EmptyContent>
-      </Empty>
+      <ButtonLink e:if={filtered(data)} slot="empty" href={data.path}>Show every invoice</ButtonLink>
 
-      <Empty
-        e:elseif={data.invoices.length === 0}
-        variant="outline"
-        class="flex-none"
-        title="No invoices yet."
-        description="An invoice is listed here when one is made for a client. A draft can be changed until it is sent."
-      >
-        <Icon slot="icon" name="file-text" />
-      </Empty>
-
-      <Table e:else label="Invoices">
+      <Table label="Invoices">
         <table>
           <thead>
             <tr>
@@ -297,17 +299,13 @@ function count(invoices: Invoice[]): string {
           </tbody>
           <tfoot>
             <tr>
-              <TableHead scope="row" colspan={5}>{count(data.invoices)}</TableHead>
-              <TableCell align="end">
-                {formatMoney(sum(data.invoices, (invoice) => invoice.totalCents), data.currency)}
-              </TableCell>
-              <TableCell align="end">
-                {formatMoney(sum(data.invoices, (invoice) => invoice.balanceCents), data.currency)}
-              </TableCell>
+              <TableHead scope="row" colspan={5}>{count(data.total)}</TableHead>
+              <TableCell align="end">{formatMoney(data.totalCents, data.currency)}</TableCell>
+              <TableCell align="end">{formatMoney(data.balanceCents, data.currency)}</TableCell>
             </tr>
           </tfoot>
         </table>
       </Table>
-    </div>
+    </TableFrame>
   </div>
 </Invoices>

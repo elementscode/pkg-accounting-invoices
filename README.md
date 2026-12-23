@@ -103,7 +103,7 @@ configure(opts?: AccountingInvoicesOptions, hooks?: AccountingInvoicesHooks): vo
 | `onPaid` | `(payment: Payment, invoice: InvoiceWithLines) => unknown` | A payment was recorded, in part or in full. `invoice` already counts it. The app debits the bank and credits accounts receivable. |
 | `onVoided` | `(invoice: InvoiceWithLines) => unknown` | A sent invoice was made void. The app reverses the entry of the issue and releases the billed time. |
 | `onLineRemoved` | `(line: Line, invoice: Invoice) => unknown` | A line was removed from a draft, or is a line of a draft that was deleted. The app releases the time the line billed. |
-| `sendInvoice` | `(invoice: InvoiceWithLines, url: string) => unknown` | After the issue has committed, with the public link, so the app can email it. The package waits for a promise the hook returns. A hook that did not send answers `false`. With no hook, or after `false`, the invoice page shows the link with a Copy link button. |
+| `sendInvoice` | `(data: InvoiceEmailData) => boolean \| Promise<boolean>` | After the issue has committed, with the data of the invoice's email, so the app sends its own `@email` template. The package waits for a promise the hook returns. The hook returns `true` when it sent the email. With no hook, or after any other answer, the invoice page shows the link with a Copy link button. |
 
 A hook may return a promise, as a function that reads the app's database
 does. The package waits for every hook. Each `on` hook is called inside the
@@ -172,6 +172,14 @@ app's hooks, its seed and its own pages can call them. The functions under
   for `INV-0042`.
 - `listInvoices(filter?: InvoiceFilter): Invoice[]` lists the newest number
   first. `InvoiceFilter` is `{ clientId?: string; state?: InvoiceState; issuedFrom?: string; issuedTo?: string; today?: string }`.
+- `listInvoicesPage(filter?: InvoiceListFilter, page?: number): InvoiceListPage`
+  reads one page of `INVOICES_PAGE` (50) invoices, the newest number first.
+  Postgres filters, counts and adds up the invoices. `InvoiceListFilter` is
+  `{ tab?: InvoiceTab; aging?: AgingFilter; month?: string; clientId?: string; today?: string }`,
+  and `InvoiceListPage` is `{ invoices; total; totalCents; balanceCents; page }`,
+  where the three figures count every invoice the filter matches.
+- `latestBillToName(clientId: string): string | null` is the name a client's
+  newest invoice is addressed to.
 - `invoiceToken(id: string): string` is the invoice id, a dot, and the
   HMAC-SHA256 of the id with `tokenSecret`, in base64url.
 - `findInvoiceByToken(token: string): InvoiceWithLines | null` returns null
@@ -223,32 +231,80 @@ app's hooks, its seed and its own pages can call them. The functions under
 - `deleteDraft(id: string): void`.
 - `saveInvoiceDetails(id: string, details: { dueOn?: string; notes?: string }): InvoiceWithLines`.
 - `sendInvoice(id: string): SentInvoice` issues a draft, then calls the
-  `sendInvoice` hook with the invoice and its link. On a sent invoice it only
-  calls the hook again. `SentInvoice` is
+  `sendInvoice` hook with the data of the invoice's email. On a sent invoice
+  it only calls the hook again. `SentInvoice` is
   `{ invoice: InvoiceWithLines; url: string; emailed: boolean }`, and
-  `emailed` is false when the app passed no hook or its hook answered `false`.
+  `emailed` is true only when the hook returned `true`.
 - `addPayment(input: NewPayment): InvoiceWithLines`.
 - `voidSentInvoice(id: string): InvoiceWithLines`.
 
 ### The Invoice Email
 
-`invoiceEmail(invoice: InvoiceWithLines, url: string, sentAt?: Date): InvoiceEmail`
-writes the email that sends an invoice: a subject such as "Invoice INV-0042
-from Harbor Ledger Studio", and as HTML and as text the client's name, the
-invoice's number, the amount still owed, the due day and the public link.
-`InvoiceEmail` has the fields `send` of `@elements/email` takes: `to` (the
-invoice's billing email), `subject`, `html`, `text`, `kind: "transactional"`
-and `idempotencyKey`, which is `invoice:<id>:sent:<the second it was sent>`.
-It throws for an invoice with no billing email. An app's `sendInvoice` hook
-calls it:
+The package writes what the email of an invoice says, and the app sends it.
+The `sendInvoice` hook is given an `InvoiceEmailData`:
 
-```ts
-sendInvoice: (invoice, url) => {
-  if (invoice.billToEmail === null) {
+| Field | What it holds |
+|---|---|
+| `to` | The invoice's billing email. Null when the invoice has none. |
+| `name` | The name the invoice is addressed to. |
+| `subject` | Such as "Invoice INV-0042 from Harbor Ledger Studio". |
+| `summary` | One sentence: the number, the business, the amount still owed and the due day. |
+| `url` | The public link of the invoice. It is absolute. |
+| `invoiceId` | The id of the invoice. |
+| `idempotencyKey` | `invoice:<id>:sent:<the second it was sent>`. An app that must send a message once keys the send on it. |
+
+`invoiceEmailData(invoice: InvoiceWithLines, url: string, sentAt?: Date): InvoiceEmailData`
+returns the same data for an app that sends the email of an invoice of its
+own accord.
+
+`<InvoiceBody>` is exported from
+`@elements/accounting-invoices/emails/invoice/template` and takes one
+attribute, `data`, an `InvoiceEmailData`. It draws a greeting with the name,
+the summary and the link. It has no `<html>`. The link has the class
+`accounting-invoices-email-button`, which the template's own stylesheet
+styles.
+
+The app writes the `@email` template, with its own layout around
+`<InvoiceBody>`:
+
+```ehtml app/emails/invoice/index.ehtml
+import "./style.css";
+import type { InvoiceEmailData } from "@elements/accounting-invoices/models";
+import { InvoiceBody } from "@elements/accounting-invoices/emails/invoice/template";
+
+/** @email */
+<html lang="en" (
+  data: InvoiceEmailData,
+)>
+  <head>
+    <title>{data.subject}</title>
+  </head>
+  <body class="email">
+    <div class="email-wrap">
+      <InvoiceBody {data} />
+    </div>
+  </body>
+</html>
+```
+
+The app sends that template from the hook, and returns whether it sent:
+
+```ts setup/packages.ts
+import { email } from "@elements/app";
+import InvoiceEmail from "#app/emails/invoice";
+
+sendInvoice: (data) => {
+  if (data.to === null) {
     return false;
   }
 
-  email.send(accountingInvoices.invoiceEmail(invoice, url));
+  email({
+    to: data.to,
+    subject: data.subject,
+    body: new InvoiceEmail({ data }),
+  });
+
+  return true;
 },
 ```
 
@@ -258,11 +314,18 @@ The package has no router and no `<html>` page. Each page is a folder under
 `src/pages` with two files. `index.ts` exports the page's data type and a
 default `load(req, res)` function. `template.ehtml` exports one template that
 takes the data as its `data` attribute. The app adds a page of its own for
-each one, with its own `<html>`, title and layout.
+each one, with its own `<html>`, title and layout. Every `load` returns
+`title`. The template writes `title` as the page's `<h1>`, and the app writes
+it in its `<title>`. An app that names a page otherwise in its menu sets
+`data.title` to the menu's label before it passes `data` to the template.
+
+Every page is built from the page templates of `@elements/ui`: `PageHeader`
+for the title, `TableFrame` and `Toolbar` around the table of invoices, and
+`FormSection` for the forms.
 
 | Page folder | Template | Data type | Route | Menu label | Icon | What `load` checks and reads |
 |---|---|---|---|---|---|---|
-| `invoices` | `<Invoices>` | `InvoicesData` | `/invoices` | Invoices | `file-text` | `Read`. The query narrows the list: `state` (`draft`, `open`, `overdue`, `paid`, `void`), `aging` (`current`, `days1to30`, `days31to60`, `over60`, `all`), `month` (`2026-11`), `client` (a client id). |
+| `invoices` | `<Invoices>` | `InvoicesData` | `/invoices` | Invoices | `file-text` | `Read`. The query narrows the list: `state` (`draft`, `open`, `overdue`, `paid`, `void`), `aging` (`current`, `days1to30`, `days31to60`, `over60`, `all`), `month` (`2026-11`), `client` (a client id). `page` picks a page of 50 invoices. |
 | `invoice` | `<Invoice>` | `InvoiceData` | `/invoices/:id` | | | `Read`. Throws a not-found error when no invoice has `req.params.id`. |
 | `pay` | `<Pay>` | `PayData` | `/pay/:token` | | | No `authorize`. Throws a not-found error when `req.params.token` is not a token `invoiceToken` made, and for a draft. |
 
@@ -318,7 +381,7 @@ accountingInvoices: {
 },
 ```
 
-The example posts to `@elements/ledger`. Account 1010 is the bank, 1200 is
+The example posts to `@elements/accounting-ledger`. Account 1010 is the bank, 1200 is
 accounts receivable and 4000 is revenue. Each posting names the invoice or
 the payment as its source, so posting it a second time keeps one entry.
 
@@ -327,7 +390,7 @@ the payment as its source, so posting it a second time keeps one entry.
 import config from "#config";
 import * as invoices from "@elements/accounting-invoices";
 import { AccountingInvoicesAction } from "@elements/accounting-invoices";
-import * as ledger from "@elements/ledger";
+import * as ledger from "@elements/accounting-ledger";
 import { clientBillTo } from "#app/shared/clients";
 import { requireRole } from "#app/shared/guard";
 

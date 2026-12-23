@@ -1,5 +1,6 @@
 import { ValidationError } from "@elements/app";
-import { accountingInvoicesHooks, accountingInvoicesOptions, authorize, settle } from "./configure";
+import { accountingInvoicesOptions, askToSend, authorize } from "./configure";
+import { invoiceEmailData } from "./email";
 import {
   AccountingInvoicesAction,
   InvoiceStatus,
@@ -80,10 +81,11 @@ export function saveInvoiceDetails(id: string, details: { dueOn?: string; notes?
 
 /**
  * Sends an invoice to its client. A draft is issued first. Then the app's
- * `sendInvoice` hook is called with the invoice and its public link, after
- * the issue has committed. An invoice that was already sent is only sent
- * again. `emailed` is false when the app passed no hook or its hook answered
- * false, and the page then shows the link to copy.
+ * `sendInvoice` hook is given the data of the invoice's email, after the
+ * issue has committed. An invoice that was already sent is only sent again.
+ * `emailed` is true only when the hook returned true. It is false when the
+ * app passed no hook or its hook gave any other answer, and the page then
+ * shows the link to copy.
  *
  * @rpc
  */
@@ -102,11 +104,10 @@ export function sendInvoice(id: string): SentInvoice {
   }
 
   const invoice = found.status === InvoiceStatus.Draft ? issueInvoice(id) : found;
-  const send = accountingInvoicesHooks().sendInvoice;
 
-  // The hook's answer is waited for. A hook that answers false did not
-  // send, so the page shows the link to copy as it does with no hook.
-  const emailed = send !== undefined && settle(send(invoice, url)) !== false;
+  // Only a hook that answers true sent the email. After any other answer
+  // the page shows the link to copy, as it does with no hook.
+  const emailed = askToSend(invoiceEmailData(invoice, url));
 
   return { invoice, url, emailed };
 }

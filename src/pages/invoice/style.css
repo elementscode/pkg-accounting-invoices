@@ -1,3 +1,5 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
 @layer templates {
   /* The page is as wide as the sheet of the invoice, so the buttons sit
      over the sheet they act on. */
@@ -43,41 +45,6 @@
 
   .accounting-invoices-bar-message[data-kind="error"] {
     color: var(--danger-ink);
-  }
-
-  /* The lines of a draft, with the form that adds or changes one. */
-  .accounting-invoices-editor-form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-4);
-  }
-
-  .accounting-invoices-editor-form .is-grow {
-    flex: 1 1 14rem;
-  }
-
-  .accounting-invoices-editor-form .is-number {
-    flex: 0 1 8rem;
-  }
-
-  /* A date field shows a full date and the calendar button in every
-     locale's format, so it never shrinks below that. */
-  .accounting-invoices-editor-form .is-date {
-    flex: 0 0 auto;
-    width: 12rem;
-    max-width: 100%;
-  }
-
-  .accounting-invoices-editor-error {
-    margin: 0;
-    color: var(--danger-ink);
-  }
-
-  .accounting-invoices-pay-fields {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
   }
 
   /* Paper has no buttons. The invoice's own stylesheet removes everything

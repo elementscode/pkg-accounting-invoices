@@ -134,7 +134,7 @@ test("pages", () => {
     const page = new Invoices({ data }).toHtml();
     const links = hrefs(page);
 
-    has(page, "<h1>Invoices</h1>");
+    has(page, ">Invoices</h1>");
     has(page, number(late, "HL-"));
     has(page, "12 days overdue");
     has(page, "Draft");
@@ -205,7 +205,7 @@ test("pages", () => {
     equal(data.emails, false);
     equal(data.today, todayOn());
 
-    setUp({ sendInvoice: () => {} });
+    setUp({ sendInvoice: () => true });
     equal(invoiceLoad(request({ id: made.id }), RESPONSE).emails, true);
 
     configure({ business: BUSINESS }, { authorize: () => true });
@@ -258,7 +258,7 @@ test("pages", () => {
   });
 
   test("the page of a sent invoice hides the link while the app has a sendInvoice hook", () => {
-    setUp({ sendInvoice: () => {} });
+    setUp({ sendInvoice: () => true });
 
     const made = sent();
     const page = new Invoice({ data: invoiceLoad(request({ id: made.id }), RESPONSE) }).toHtml();

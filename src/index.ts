@@ -7,8 +7,11 @@ export {
   findInvoice,
   findInvoiceByNumber,
   invoicedByMonth,
+  INVOICES_PAGE,
   issueInvoice,
+  latestBillToName,
   listInvoices,
+  listInvoicesPage,
   owedByClient,
   paymentsBetween,
   receivables,
@@ -19,7 +22,7 @@ export {
   updateLine,
   voidInvoice,
 } from "./services";
-export { InvoiceEmail, invoiceEmail } from "./email";
+export { invoiceEmailData } from "./email";
 export { findInvoiceByToken, invoiceToken, invoiceUrl } from "./tokens";
 export {
   addPayment,

@@ -6,7 +6,6 @@
  * @test tx=false
  */
 import { test, assert, equal, throws, db } from "@elements/app";
-import { settle } from "./configure";
 import { BILL_TO, LINES, draft, newClientId, sent, setUp } from "./fixtures";
 import { InvoiceStatus, PaymentMethod } from "./models";
 import { sendInvoice } from "./rpc";
@@ -54,12 +53,14 @@ function cleanUp(clientIds: string[]): void {
 
 /* Runs a test's body with a client of its own and a client for the hook's
    write, and removes what either committed, also when the body fails. */
-function withClients(body: (clientId: string, markerClientId: string) => void | Promise<void>): void {
+async function withClients(
+  body: (clientId: string, markerClientId: string) => void | Promise<void>,
+): Promise<void> {
   const clientId = newClientId();
   const markerClientId = newClientId();
 
   try {
-    settle(body(clientId, markerClientId));
+    await body(clientId, markerClientId);
   }
   finally {
     cleanUp([clientId, markerClientId]);
@@ -67,8 +68,8 @@ function withClients(body: (clientId: string, markerClientId: string) => void | 
 }
 
 test("a throwing hook rolls the write back", () => {
-  test("a throw in onIssued leaves the invoice a draft, with the bill-to it had", () => {
-    withClients((clientId, markerClientId) => {
+  test("a throw in onIssued leaves the invoice a draft, with the bill-to it had", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp({
         billTo: () => ({ ...BILL_TO, name: "Northwind Outfitters LLC" }),
         onIssued: () => {
@@ -91,8 +92,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("a throw in onPaid stores no payment", () => {
-    withClients((clientId, markerClientId) => {
+  test("a throw in onPaid stores no payment", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp();
 
       const made = sent("2026-11-02", undefined, clientId);
@@ -120,8 +121,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("a throw in onVoided leaves the invoice sent", () => {
-    withClients((clientId, markerClientId) => {
+  test("a throw in onVoided leaves the invoice sent", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp();
 
       const made = sent("2026-11-02", undefined, clientId);
@@ -144,8 +145,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("a throw in onLineRemoved keeps the line, and keeps a draft that was being deleted", () => {
-    withClients((clientId, markerClientId) => {
+  test("a throw in onLineRemoved keeps the line, and keeps a draft that was being deleted", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp({
         onLineRemoved: () => {
           hookWrites(markerClientId);
@@ -165,8 +166,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("an async onIssued that rejects leaves the invoice a draft", () => {
-    withClients((clientId, markerClientId) => {
+  test("an async onIssued that rejects leaves the invoice a draft", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp({
         billTo: async () => ({ ...BILL_TO, name: "Northwind Outfitters LLC" }),
         onIssued: async () => {
@@ -189,8 +190,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("an async onPaid that rejects stores no payment", () => {
-    withClients((clientId, markerClientId) => {
+  test("an async onPaid that rejects stores no payment", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp();
 
       const made = sent("2026-11-02", undefined, clientId);
@@ -220,8 +221,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("an async onVoided that rejects leaves the invoice sent", () => {
-    withClients((clientId, markerClientId) => {
+  test("an async onVoided that rejects leaves the invoice sent", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp();
 
       const made = sent("2026-11-02", undefined, clientId);
@@ -245,8 +246,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("an async onLineRemoved that rejects keeps the line", () => {
-    withClients((clientId) => {
+  test("an async onLineRemoved that rejects keeps the line", async () => {
+    await withClients((clientId) => {
       setUp({
         onLineRemoved: async () => {
           await Promise.resolve();
@@ -262,8 +263,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("a hook that returns commits its own write with the package's", () => {
-    withClients((clientId, markerClientId) => {
+  test("a hook that returns commits its own write with the package's", async () => {
+    await withClients((clientId, markerClientId) => {
       setUp({
         onIssued: () => {
           hookWrites(markerClientId);
@@ -277,8 +278,8 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
-  test("a throw in the sendInvoice hook comes after the issue has committed, so the invoice stays sent", () => {
-    withClients((clientId) => {
+  test("a throw in the sendInvoice hook comes after the issue has committed, so the invoice stays sent", async () => {
+    await withClients((clientId) => {
       setUp({
         sendInvoice: () => {
           throw new Error("the mail server is down");

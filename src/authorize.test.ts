@@ -1,5 +1,5 @@
 import { ForbiddenError, NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
-import { configure, settle } from "./configure";
+import { configure } from "./configure";
 import { BUSINESS, LINES, SECRET, draft, sent, setUp } from "./fixtures";
 import { AccountingInvoicesAction, InvoiceStatus, InvoiceWithLines, PaymentMethod } from "./models";
 import invoiceLoad from "./pages/invoice";
@@ -81,12 +81,12 @@ function refuse(refused: AccountingInvoicesAction): void {
    allowed goes on to look for the invoice, which does not exist, so it
    throws a NotFoundError and never a ForbiddenError. The invoices list is
    the one that returns. A call made through this table is not awaited by
-   the build, so each one is passed through settle(). */
-function refusesOnly(refused: AccountingInvoicesAction): void {
+   the build, so it is awaited here. */
+async function refusesOnly(refused: AccountingInvoicesAction): Promise<void> {
   refuse(refused);
 
   for (const [name, call] of Object.entries(GUARDED[refused])) {
-    const err = throws(() => settle(call()));
+    const err = throws(call);
 
     assert(err instanceof ForbiddenError, `${name} threw ${err}`);
     equal(err.message, `refused ${AccountingInvoicesAction[refused]}`);
@@ -99,12 +99,12 @@ function refusesOnly(refused: AccountingInvoicesAction): void {
 
     for (const [name, call] of Object.entries(GUARDED[action])) {
       if (name === "invoices load") {
-        settle(call());
+        await call();
 
         continue;
       }
 
-      const err = throws(() => settle(call()));
+      const err = throws(call);
 
       assert(err instanceof NotFoundError, `${name} was allowed, and then threw ${err}`);
     }
@@ -156,24 +156,24 @@ function stored(made: InvoiceWithLines, issued: InvoiceWithLines): unknown {
 }
 
 test("authorize", () => {
-  test("a hook that refuses Read refuses the invoices and invoice load functions and nothing else", () => {
-    refusesOnly(AccountingInvoicesAction.Read);
+  test("a hook that refuses Read refuses the invoices and invoice load functions and nothing else", async () => {
+    await refusesOnly(AccountingInvoicesAction.Read);
   });
 
-  test("a hook that refuses Manage refuses the four rpcs that change a draft and nothing else", () => {
-    refusesOnly(AccountingInvoicesAction.Manage);
+  test("a hook that refuses Manage refuses the four rpcs that change a draft and nothing else", async () => {
+    await refusesOnly(AccountingInvoicesAction.Manage);
   });
 
-  test("a hook that refuses Send refuses sendInvoice and nothing else", () => {
-    refusesOnly(AccountingInvoicesAction.Send);
+  test("a hook that refuses Send refuses sendInvoice and nothing else", async () => {
+    await refusesOnly(AccountingInvoicesAction.Send);
   });
 
-  test("a hook that refuses RecordPayment refuses addPayment and nothing else", () => {
-    refusesOnly(AccountingInvoicesAction.RecordPayment);
+  test("a hook that refuses RecordPayment refuses addPayment and nothing else", async () => {
+    await refusesOnly(AccountingInvoicesAction.RecordPayment);
   });
 
-  test("a hook that refuses Void refuses voidSentInvoice and nothing else", () => {
-    refusesOnly(AccountingInvoicesAction.Void);
+  test("a hook that refuses Void refuses voidSentInvoice and nothing else", async () => {
+    await refusesOnly(AccountingInvoicesAction.Void);
   });
 
   test("with no hook, every function of every action refuses", () => {
@@ -181,7 +181,7 @@ test("authorize", () => {
 
     for (const action of ACTIONS) {
       for (const [name, call] of Object.entries(GUARDED[action])) {
-        const err = throws(() => settle(call()));
+        const err = throws(call);
 
         assert(err instanceof ForbiddenError, `${name} threw ${err}`);
       }
@@ -224,11 +224,13 @@ test("authorize", () => {
         },
         sendInvoice: () => {
           sentTo++;
+
+          return true;
         },
       });
 
       for (const call of calls[refused]) {
-        const err = throws(() => settle(call()));
+        const err = throws(call);
 
         assert(err instanceof ForbiddenError, `a ${AccountingInvoicesAction[refused]} call threw ${err}`);
         equal(err.message, `refused ${AccountingInvoicesAction[refused]}`);
@@ -253,10 +255,9 @@ test("authorize", () => {
 
     for (const action of ACTIONS) {
       for (const call of calls[action]) {
-        const err = throws(() => settle(call()));
+        const err = throws(call);
 
         assert(err instanceof ForbiddenError, `a ${AccountingInvoicesAction[action]} call threw ${err}`);
-        assert(err.message.includes("returns true"), "the error says what the hook must return");
       }
     }
 
@@ -276,7 +277,7 @@ test("authorize", () => {
     const result = sendInvoice(made.id);
 
     equal(result.invoice.status, InvoiceStatus.Sent);
-    equal(settle(invoicesLoad(REQUEST, RESPONSE)).title, "Invoices");
+    equal(invoicesLoad(REQUEST, RESPONSE).title, "Invoices");
   });
 
   test("an async hook that returns false is refused by every function of every action, and nothing is written", () => {
@@ -297,7 +298,7 @@ test("authorize", () => {
 
     for (const action of ACTIONS) {
       for (const call of calls[action]) {
-        const err = throws(() => settle(call()));
+        const err = throws(call);
 
         assert(err instanceof ForbiddenError, `a ${AccountingInvoicesAction[action]} call threw ${err}`);
       }

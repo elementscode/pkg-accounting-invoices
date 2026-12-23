@@ -1,3 +1,5 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
 @layer templates {
   /* The frame measures its own width, so the sheet lays out for the space it
      is given and not for the width of the window. */
@@ -268,7 +270,7 @@
       height: auto !important;
       min-height: 0 !important;
       overflow: visible !important;
-      background: #fff !important;
+      background: white !important;
 
       /* Dark mode would paint the margins of the page dark. */
       color-scheme: light !important;
@@ -299,19 +301,19 @@
       max-width: none;
       color-scheme: light;
 
-      --ink: #000;
-      --ink-soft: #222;
-      --ink-dim: #444;
-      --rule: #bbb;
-      --rule-strong: #666;
-      --success-ink: #000;
-      --danger-ink: #000;
+      --ink: black;
+      --ink-soft: color-mix(in srgb, black 87%, white);
+      --ink-dim: color-mix(in srgb, black 73%, white);
+      --rule: color-mix(in srgb, black 27%, white);
+      --rule-strong: color-mix(in srgb, black 60%, white);
+      --success-ink: black;
+      --danger-ink: black;
     }
 
     .accounting-invoices-document-sheet {
       padding: 0;
-      color: #000;
-      background: #fff;
+      color: black;
+      background: white;
       border: 0;
       border-radius: 0;
       box-shadow: none;

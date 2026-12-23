@@ -1,7 +1,19 @@
 import { NotFoundError, ValidationError, test, assert, equal, throws } from "@elements/app";
 import { BILL_TO, LINES, draft, newClientId, pay, sent, setUp } from "./fixtures";
-import { InvoiceState, InvoiceStatus, PaymentMethod, addDays, billToOf, dayOf, todayOn } from "./models";
 import {
+  AgingBucket,
+  InvoiceListFilter,
+  InvoiceState,
+  InvoiceStatus,
+  PaymentMethod,
+  addDays,
+  billToOf,
+  dayOf,
+  invoiceState,
+  todayOn,
+} from "./models";
+import {
+  INVOICES_PAGE,
   addLine,
   aging,
   createInvoice,
@@ -9,7 +21,9 @@ import {
   findInvoiceByNumber,
   invoicedByMonth,
   issueInvoice,
+  latestBillToName,
   listInvoices,
+  listInvoicesPage,
   owedByClient,
   paymentsBetween,
   receivables,
@@ -653,6 +667,74 @@ test("invoices", () => {
       equal(invoicedByMonth("2002-03-10", "2002-03-31"), [{ month: "2002-03", totalCents: 175000, invoices: 1 }]);
       equal(invoicedByMonth("2002-07-04", "2002-07-04"), [{ month: "2002-07", totalCents: 0, invoices: 0 }]);
       refuses(() => invoicedByMonth("2002", "2002-03-31"), "is not a day");
+    });
+
+    test("listInvoicesPage puts each invoice under the tab and the aging figure of its state", () => {
+      setUp();
+
+      const clientId = newClientId();
+      const today = "2026-12-20";
+      const made = draft(LINES, clientId);
+      const open = sent("2026-12-01", "2026-12-31", clientId);
+      const partly = pay(sent("2026-12-02", "2026-12-31", clientId).id, 50000, "2026-12-10");
+      const late = sent("2026-11-01", "2026-12-10", clientId);
+      const veryLate = sent("2026-09-01", "2026-10-01", clientId);
+      const paid = pay(sent("2026-11-05", "2026-12-05", clientId).id, 175000, "2026-11-20");
+      const voided = voidInvoice(sent("2026-11-06", undefined, clientId).id);
+
+      const ids = (filter: InvoiceListFilter): string[] => {
+        return listInvoicesPage({ clientId, today, ...filter }).invoices.map((each) => each.id);
+      };
+
+      equal(ids({}), [voided.id, paid.id, veryLate.id, late.id, partly.id, open.id, made.id]);
+      equal(ids({ tab: "draft" }), [made.id]);
+      equal(ids({ tab: "open" }), [partly.id, open.id]);
+      equal(ids({ tab: "overdue" }), [veryLate.id, late.id]);
+      equal(ids({ tab: "paid" }), [paid.id]);
+      equal(ids({ tab: "void" }), [voided.id]);
+      equal(ids({ aging: "all" }), [veryLate.id, late.id, partly.id, open.id]);
+      equal(ids({ aging: AgingBucket.Current }), [partly.id, open.id]);
+      equal(ids({ aging: AgingBucket.Days1to30 }), [late.id]);
+      equal(ids({ aging: AgingBucket.Days31to60 }), []);
+      equal(ids({ aging: AgingBucket.Over60 }), [veryLate.id]);
+      equal(ids({ month: "2026-11" }), [voided.id, paid.id, late.id]);
+      equal(ids({ month: "2026-13" }), []);
+      equal(listInvoicesPage({ clientId: "not-an-id" }).total, 0);
+
+      // Each tab holds what invoiceState says of the same invoices.
+      const states = listInvoices({ clientId }).map((each) => invoiceState(each, today));
+
+      equal(states.filter((state) => state === InvoiceState.Overdue).length, ids({ tab: "overdue" }).length);
+      equal(states.filter((state) => state === InvoiceState.Paid).length, ids({ tab: "paid" }).length);
+
+      const owed = listInvoicesPage({ clientId, today, aging: "all" });
+
+      equal(owed.total, 4);
+      equal(owed.totalCents, 4 * 175000);
+      equal(owed.balanceCents, 4 * 175000 - 50000);
+    });
+
+    test("listInvoicesPage reads one page of 50, and a page past the last is the last", () => {
+      setUp();
+
+      const clientId = newClientId();
+
+      for (let n = 0; n < INVOICES_PAGE + 3; n += 1) {
+        draft(LINES, clientId);
+      }
+
+      const first = listInvoicesPage({ clientId }, 1);
+      const second = listInvoicesPage({ clientId }, 2);
+      const every = listInvoices({ clientId }).map((each) => each.id);
+
+      equal(first.total, INVOICES_PAGE + 3);
+      equal(first.invoices.length, INVOICES_PAGE);
+      equal(second.invoices.length, 3);
+      equal([...first.invoices, ...second.invoices].map((each) => each.id), every);
+      equal(first.totalCents, (INVOICES_PAGE + 3) * 175000);
+      equal(listInvoicesPage({ clientId }, 9).page, 2);
+      equal(latestBillToName(clientId), "Northwind Outfitters");
+      equal(latestBillToName(newClientId()), null);
     });
   });
 });

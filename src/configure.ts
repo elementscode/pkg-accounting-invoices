@@ -1,5 +1,14 @@
 import { ForbiddenError } from "@elements/app";
-import { AccountingInvoicesAction, BillTo, Business, Invoice, InvoiceWithLines, Line, Payment } from "./models";
+import {
+  AccountingInvoicesAction,
+  BillTo,
+  Business,
+  Invoice,
+  InvoiceEmailData,
+  InvoiceWithLines,
+  Line,
+  Payment,
+} from "./models";
 
 /**
  * Plain values from the app's config.jsoc, passed as `config.accountingInvoices`.
@@ -82,14 +91,16 @@ export interface AccountingInvoicesHooks {
   onLineRemoved?: (line: Line, invoice: Invoice) => unknown;
 
   /**
-   * Sends the client the link to the invoice, by email or any other way.
-   * It is called after the issue has committed, and a promise it returns is
-   * waited for. `invoiceEmail(invoice, url)` writes the message for an app
-   * that sends through @elements/email. A hook that did not send, such as
-   * for an invoice with no billing email, answers false. With no hook, or
-   * after false, the invoice page shows the link with a Copy link button.
+   * Sends the client the email of an invoice. It is given what the email
+   * says, which `<InvoiceBody>` draws: the app sends its own `@email`
+   * template from it. It is called after the issue has committed, and a
+   * promise it returns is waited for. It returns true when it sent the
+   * email. Any other answer means it did not, such as false for an invoice
+   * with no billing email (`data.to` is null). With no hook, or after any
+   * answer but true, the invoice page shows the link with a Copy link
+   * button.
    */
-  sendInvoice?: (invoice: InvoiceWithLines, url: string) => unknown;
+  sendInvoice?: (data: InvoiceEmailData) => boolean | Promise<boolean>;
 }
 
 const DEFAULTS: Required<AccountingInvoicesOptions> = {
@@ -124,25 +135,162 @@ export function accountingInvoicesOptions(): Required<AccountingInvoicesOptions>
   return options;
 }
 
-/** @server */
-export function accountingInvoicesHooks(): AccountingInvoicesHooks {
-  return hooks;
+/* What a function says when it is called and not the async one its
+   `@redirect` build tag names. The build sends every call to the async one. */
+function redirected(name: string): Error {
+  return new Error(`@elements/accounting-invoices: ${name}() is called through ${name}Async().`);
 }
 
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
  * The package decides: no hook, false, nothing or any other answer is a
- * ForbiddenError. The hook's promise is waited for, and an error the hook
- * throws is thrown on unchanged.
+ * ForbiddenError. An error the hook throws is thrown on unchanged. A call
+ * of `authorize(action)` runs authorizeAsync, which the build awaits, so a
+ * hook that reads the user's roles from the database refuses before
+ * anything is loaded or written.
+ *
+ * @server
+ * @redirect to=authorizeAsync
+ */
+export function authorize(action: AccountingInvoicesAction): void {
+  throw redirected("authorize");
+}
+
+/**
+ * Waits for the app's `authorize` hook and throws unless it returned true.
  *
  * @server
  */
-export function authorize(action: AccountingInvoicesAction): void {
-  if (settle(hooks.authorize?.(action)) !== true) {
+export async function authorizeAsync(action: AccountingInvoicesAction): Promise<void> {
+  // The one message kept says what an app with no hook has to do.
+  if (!hooks.authorize) {
     throw new ForbiddenError(
-      "@elements/accounting-invoices: pass an authorize function that returns true to accountingInvoices.configure() to allow access.",
+      "@elements/accounting-invoices: pass an authorize function to accountingInvoices.configure() to allow access.",
     );
   }
+
+  if ((await hooks.authorize(action)) !== true) {
+    throw new ForbiddenError();
+  }
+}
+
+/**
+ * The client's current name and address from the app's `billTo` hook, or
+ * null when the app passed none or the hook answers null.
+ *
+ * @server
+ * @redirect to=currentBillToAsync
+ */
+export function currentBillTo(clientId: string): BillTo | null {
+  throw redirected("currentBillTo");
+}
+
+/** @server */
+export async function currentBillToAsync(clientId: string): Promise<BillTo | null> {
+  return hooks.billTo ? await hooks.billTo(clientId) : null;
+}
+
+/**
+ * Calls the app's `onIssued` hook, when one was passed. issueInvoice calls
+ * it inside its transaction, so a throw from the hook leaves the draft a
+ * draft.
+ *
+ * @server
+ * @redirect to=reportIssuedAsync
+ */
+export function reportIssued(invoice: InvoiceWithLines): void {
+  throw redirected("reportIssued");
+}
+
+/** @server */
+export async function reportIssuedAsync(invoice: InvoiceWithLines): Promise<void> {
+  if (hooks.onIssued) {
+    await hooks.onIssued(invoice);
+  }
+}
+
+/**
+ * Calls the app's `onPaid` hook, when one was passed, inside the
+ * transaction that records the payment.
+ *
+ * @server
+ * @redirect to=reportPaidAsync
+ */
+export function reportPaid(payment: Payment, invoice: InvoiceWithLines): void {
+  throw redirected("reportPaid");
+}
+
+/** @server */
+export async function reportPaidAsync(payment: Payment, invoice: InvoiceWithLines): Promise<void> {
+  if (hooks.onPaid) {
+    await hooks.onPaid(payment, invoice);
+  }
+}
+
+/**
+ * Calls the app's `onVoided` hook, when one was passed, inside the
+ * transaction that makes the invoice void.
+ *
+ * @server
+ * @redirect to=reportVoidedAsync
+ */
+export function reportVoided(invoice: InvoiceWithLines): void {
+  throw redirected("reportVoided");
+}
+
+/** @server */
+export async function reportVoidedAsync(invoice: InvoiceWithLines): Promise<void> {
+  if (hooks.onVoided) {
+    await hooks.onVoided(invoice);
+  }
+}
+
+/**
+ * Calls the app's `onLineRemoved` hook, when one was passed, inside the
+ * transaction that removes the line.
+ *
+ * @server
+ * @redirect to=reportLineRemovedAsync
+ */
+export function reportLineRemoved(line: Line, invoice: Invoice): void {
+  throw redirected("reportLineRemoved");
+}
+
+/** @server */
+export async function reportLineRemovedAsync(line: Line, invoice: Invoice): Promise<void> {
+  if (hooks.onLineRemoved) {
+    await hooks.onLineRemoved(line, invoice);
+  }
+}
+
+/**
+ * True when the app passed a `sendInvoice` hook.
+ *
+ * @server
+ */
+export function hasSendHook(): boolean {
+  return hooks.sendInvoice !== undefined;
+}
+
+/**
+ * Gives the data of an invoice's email to the app's `sendInvoice` hook and
+ * returns whether the hook sent it: true only when the hook returned true.
+ * With no hook nothing is sent.
+ *
+ * @server
+ * @redirect to=askToSendAsync
+ */
+export function askToSend(data: InvoiceEmailData): boolean {
+  throw redirected("askToSend");
+}
+
+/** @server */
+export async function askToSendAsync(data: InvoiceEmailData): Promise<boolean> {
+  if (!hooks.sendInvoice) {
+    return false;
+  }
+
+  return (await hooks.sendInvoice(data)) === true;
 }
 
 /**
@@ -159,19 +307,4 @@ export function tokenSecret(): string {
   }
 
   return options.tokenSecret;
-}
-
-/**
- * Returns the value of a hook that may be async. The build awaits this
- * call, so the functions that call hooks are written like the rest of the
- * package, without `await`.
- *
- * @redirect to=settleAsync
- */
-export function settle<T>(value: T | Promise<T>): T {
-  return value as T;
-}
-
-export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
-  return await value;
 }

@@ -1,12 +1,24 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
-import { accountingInvoicesHooks, accountingInvoicesOptions, settle } from "./configure";
+import {
+  accountingInvoicesOptions,
+  currentBillTo,
+  reportIssued,
+  reportLineRemoved,
+  reportPaid,
+  reportVoided,
+} from "./configure";
 import {
   Aging,
+  AgingBucket,
+  AgingFilter,
   BillTo,
   ClientOwed,
   Invoice,
   InvoiceFilter,
+  InvoiceListFilter,
+  InvoiceListPage,
   InvoiceStatus,
+  InvoiceTab,
   InvoiceWithLines,
   Line,
   MonthInvoiced,
@@ -22,7 +34,6 @@ import {
   invoiceNumber,
   invoiceState,
   isDay,
-  isOwed,
   receivablesOf,
   todayOn,
 } from "./models";
@@ -229,11 +240,145 @@ export function listInvoices(filter: InvoiceFilter = {}): Invoice[] {
   return invoices.filter((invoice) => invoiceState(invoice, today) === state);
 }
 
-/* The sent invoices that still have a balance. */
-function owedInvoices(): Invoice[] {
-  const sent = sql`i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus`;
+/** How many invoices one page of the invoices page holds. */
+export const INVOICES_PAGE = 50;
 
-  return db.query<Invoice>(invoiceRows(sent)).all().filter(isOwed);
+/* A sent invoice whose payments do not reach its total, as a condition of
+   invoiceRows. It is isOwed() in SQL. */
+function owedCondition(): Sql {
+  return sql`i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus and billed.cents > paid.cents`;
+}
+
+/* The condition of a tab of the invoices page, on the day today. Each is
+   what invoiceState() answers for the tab, in SQL. */
+function tabCondition(tab: InvoiceTab, today: string): Sql {
+  switch (tab) {
+    case "draft":
+      return sql`i.status = ${InvoiceStatus.Draft}::accountingInvoices.invoiceStatus`;
+
+    case "void":
+      return sql`i.status = ${InvoiceStatus.Void}::accountingInvoices.invoiceStatus`;
+
+    case "paid":
+      return sql`i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus and billed.cents <= paid.cents`;
+
+    case "overdue":
+      return sql`${owedCondition()} and i.dueOn < ${today}::date`;
+
+    case "open":
+      return sql`${owedCondition()} and (i.dueOn is null or i.dueOn >= ${today}::date)`;
+
+    default:
+      return sql`true`;
+  }
+}
+
+/* The condition of an aging figure, on the day today: the owed invoices
+   whose due day is in the bucket, as agingBucket() sorts them. */
+function agingCondition(aging: AgingFilter, today: string): Sql {
+  const owed = sql`${owedCondition()} and i.dueOn is not null`;
+
+  switch (aging) {
+    case "all":
+      return owed;
+
+    case AgingBucket.Current:
+      return sql`${owed} and i.dueOn >= ${today}::date`;
+
+    case AgingBucket.Days1to30:
+      return sql`${owed} and ${today}::date - i.dueOn between 1 and 30`;
+
+    case AgingBucket.Days31to60:
+      return sql`${owed} and ${today}::date - i.dueOn between 31 and 60`;
+
+    case AgingBucket.Over60:
+      return sql`${owed} and ${today}::date - i.dueOn > 60`;
+
+    default:
+      return sql`true`;
+  }
+}
+
+/**
+ * One page of the invoices a filter matches, the newest number first, with
+ * how many match and the sums of their totals and balances over every page.
+ * Postgres filters, counts, adds up and pages the invoices. A page holds
+ * INVOICES_PAGE invoices, and page counts from 1. A client id or a month
+ * that is not one matches no invoice.
+ *
+ * @server
+ */
+export function listInvoicesPage(filter: InvoiceListFilter = {}, page: number = 1): InvoiceListPage {
+  const today = filter.today === undefined ? todayOn() : checkedDay(filter.today, "today");
+  const conditions = [tabCondition(filter.tab ?? "", today), agingCondition(filter.aging ?? "", today)];
+
+  if (filter.clientId !== undefined && filter.clientId !== "") {
+    conditions.push(ID.test(filter.clientId) ? sql`i.clientId = ${filter.clientId}` : sql`false`);
+  }
+
+  if (filter.month !== undefined && filter.month !== "") {
+    const first = `${filter.month}-01`;
+
+    conditions.push(isDay(first)
+      ? sql`i.issuedOn >= ${first}::date and i.issuedOn < ${first}::date + interval '1 month'`
+      : sql`false`);
+  }
+
+  const matching = sql.join(conditions.map((condition) => sql`(${condition})`), sql` and `);
+
+  const sums = db.query<{ total: number; totalCents: number; balanceCents: number }>`
+    select
+      count(*)::int as total,
+      coalesce(sum(matched.totalCents), 0)::float8 as totalCents,
+      coalesce(sum(matched.balanceCents), 0)::float8 as balanceCents
+    from (${invoiceRows(matching)}) matched
+  `.firstOrThrow();
+
+  const pages = Math.max(1, Math.ceil(sums.total / INVOICES_PAGE));
+  const shown = Number.isInteger(page) ? Math.min(Math.max(page, 1), pages) : 1;
+
+  const invoices = db.query<Invoice>`
+    ${invoiceRows(matching)}
+    limit ${INVOICES_PAGE}
+    offset ${(shown - 1) * INVOICES_PAGE}
+  `.all();
+
+  return {
+    invoices,
+    total: sums.total,
+    totalCents: sums.totalCents,
+    balanceCents: sums.balanceCents,
+    page: shown,
+  };
+}
+
+/**
+ * The name a client's newest invoice is addressed to, or null when the
+ * client has no invoice or the id is not one.
+ *
+ * @server
+ */
+export function latestBillToName(clientId: string): string | null {
+  if (!ID.test(clientId)) {
+    return null;
+  }
+
+  const newest = db.query<{ billToName: string }>`
+    select billToName
+    from accountingInvoices.invoices
+    where clientId = ${clientId}
+    order by number desc
+    limit 1
+  `.first();
+
+  return newest ? newest.billToName : null;
+}
+
+/* The sent invoices that still have a balance. Postgres leaves out the
+   paid ones, so the rows read grow with what is owed and not with every
+   invoice ever sent. */
+function owedInvoices(): Invoice[] {
+  return db.query<Invoice>(invoiceRows(owedCondition())).all();
 }
 
 /**
@@ -583,14 +728,6 @@ export function removeLine(id: string): void {
   });
 }
 
-function reportLineRemoved(line: Line, invoice: Invoice): void {
-  const onLineRemoved = accountingInvoicesHooks().onLineRemoved;
-
-  if (onLineRemoved) {
-    settle(onLineRemoved(line, invoice));
-  }
-}
-
 /**
  * Deletes a draft with its lines, and calls the `onLineRemoved` hook for
  * each line in the same database transaction. An invoice that was issued is
@@ -663,7 +800,6 @@ export function updateInvoiceDetails(id: string, details: { dueOn?: string; note
  * @server
  */
 export function issueInvoice(id: string, issuedOn?: string): InvoiceWithLines {
-  const hooks = accountingInvoicesHooks();
   const day = issuedOn === undefined ? todayOn() : checkedDay(issuedOn, "issuedOn");
 
   return db.tx(() => {
@@ -687,7 +823,7 @@ export function issueInvoice(id: string, issuedOn?: string): InvoiceWithLines {
       throw new ValidationError("The due day is before the issue day.");
     }
 
-    const current = hooks.billTo ? settle(hooks.billTo(draft.clientId)) : null;
+    const current = currentBillTo(draft.clientId);
 
     if (current !== null) {
       checkBillTo(current);
@@ -719,9 +855,7 @@ export function issueInvoice(id: string, issuedOn?: string): InvoiceWithLines {
 
     const issued = findInvoice(id);
 
-    if (hooks.onIssued) {
-      settle(hooks.onIssued(issued));
-    }
+    reportIssued(issued);
 
     return issued;
   });
@@ -784,13 +918,9 @@ export function recordPayment(input: NewPayment): InvoiceWithLines {
     `.firstOrThrow();
 
     const paid = findInvoice(invoice.id);
-    const onPaid = accountingInvoicesHooks().onPaid;
+    const payment = paid.payments.find((each) => each.id === inserted.id);
 
-    if (onPaid) {
-      const payment = paid.payments.find((each) => each.id === inserted.id);
-
-      settle(onPaid(payment as Payment, paid));
-    }
+    reportPaid(payment as Payment, paid);
 
     return paid;
   });
@@ -830,11 +960,7 @@ export function voidInvoice(id: string): InvoiceWithLines {
     `;
 
     const voided = findInvoice(id);
-    const onVoided = accountingInvoicesHooks().onVoided;
-
-    if (onVoided) {
-      settle(onVoided(voided));
-    }
+    reportVoided(voided);
 
     return voided;
   });

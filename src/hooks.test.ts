@@ -1,7 +1,8 @@
 import { test, assert, equal, throws, db } from "@elements/app";
-import { invoiceEmail } from "./email";
+import { invoiceEmailData } from "./email";
+import { InvoiceBody } from "./emails/invoice/template";
 import { BILL_TO, LINES, draft, newClientId, pay, sent, setUp } from "./fixtures";
-import { Invoice, InvoiceStatus, InvoiceWithLines, Line, Payment } from "./models";
+import { Invoice, InvoiceEmailData, InvoiceStatus, InvoiceWithLines, Line, Payment } from "./models";
 import { deleteDraft, sendInvoice } from "./rpc";
 import { createInvoice, issueInvoice, removeDraft, removeLine, voidInvoice } from "./services";
 import { invoiceUrl } from "./tokens";
@@ -166,17 +167,19 @@ test("hooks", () => {
     removeDraft(draft().id);
   });
 
-  test("sendInvoice issues a draft, then gives the sendInvoice hook the invoice and its public link", () => {
-    const seen: { invoice: InvoiceWithLines; url: string }[] = [];
+  test("sendInvoice issues a draft, then gives the sendInvoice hook the data of the invoice's email", () => {
+    const seen: InvoiceEmailData[] = [];
     const order: string[] = [];
 
     setUp({
       onIssued: () => {
         order.push("issued");
       },
-      sendInvoice: (invoice, url) => {
+      sendInvoice: (data) => {
         order.push("sent");
-        seen.push({ invoice, url });
+        seen.push(data);
+
+        return true;
       },
     });
 
@@ -187,7 +190,8 @@ test("hooks", () => {
     equal(result.invoice.status, InvoiceStatus.Sent);
     equal(result.url, invoiceUrl(made.id));
     equal(seen.length, 1);
-    equal(seen[0].invoice, result.invoice);
+    equal(seen[0].invoiceId, made.id);
+    equal(seen[0].to, "ap@northwind.test");
     equal(seen[0].url, result.url);
     equal(order, ["issued", "sent"]);
   });
@@ -201,6 +205,8 @@ test("hooks", () => {
       },
       sendInvoice: () => {
         order.push("sent");
+
+        return true;
       },
     });
 
@@ -215,7 +221,7 @@ test("hooks", () => {
     equal(again.emailed, true);
   });
 
-  test("an async sendInvoice hook is waited for: false means not emailed, and a rejection is thrown", () => {
+  test("an async sendInvoice hook is waited for: only true means emailed, and a rejection is thrown", () => {
     setUp({
       sendInvoice: async () => false,
     });
@@ -235,48 +241,69 @@ test("hooks", () => {
 
     equal(throws(() => sendInvoice(made.id)).message, "the mail server refused");
 
+    // A hook written for the old rule, which sends and returns nothing.
     setUp({
-      sendInvoice: async () => {},
+      sendInvoice: (async () => {}) as unknown as () => Promise<boolean>,
+    });
+
+    equal(sendInvoice(made.id).emailed, false);
+
+    setUp({
+      sendInvoice: async () => {
+        await Promise.resolve();
+
+        return true;
+      },
     });
 
     equal(sendInvoice(made.id).emailed, true);
   });
 
-  test("invoiceEmail writes the client's name, the number, the amount due, the due day and the link", () => {
+  test("invoiceEmailData has the client's name, the number, the amount due, the due day and the link", () => {
     setUp();
 
     const invoice = pay(sent("2026-11-02").id, 50000);
     const url = invoiceUrl(invoice.id);
-    const message = invoiceEmail(invoice, url, new Date("2026-11-03T10:20:30.456Z"));
+    const data = invoiceEmailData(invoice, url, new Date("2026-11-03T10:20:30.456Z"));
+    const number = `INV-${String(invoice.number).padStart(4, "0")}`;
 
-    equal(message.to, "ap@northwind.test");
-    equal(message.kind, "transactional");
-    equal(message.subject, `Invoice INV-${String(invoice.number).padStart(4, "0")} from Harbor Ledger Studio`);
-    equal(message.idempotencyKey, `invoice:${invoice.id}:sent:2026-11-03T10:20:30`);
-    assert(message.text.includes("Hello Northwind Outfitters,"), "the client's name");
-    assert(message.text.includes("for $1,250.00 is due Dec 2, 2026."), "the amount still owed and the due day");
-    assert(message.text.includes(`View invoice: ${url}`), "the link as text");
-    assert(message.html.includes(`<a class="button" href="${url}">View invoice</a>`), "the link as a button");
-    assert(message.html.includes("for $1,250.00 is due Dec 2, 2026."), "the same sentence in the html");
+    equal(data.to, "ap@northwind.test");
+    equal(data.name, "Northwind Outfitters");
+    equal(data.subject, `Invoice ${number} from Harbor Ledger Studio`);
+    equal(data.summary, `Invoice ${number} from Harbor Ledger Studio for $1,250.00 is due Dec 2, 2026.`);
+    equal(data.url, url);
+    equal(data.invoiceId, invoice.id);
+    equal(data.idempotencyKey, `invoice:${invoice.id}:sent:2026-11-03T10:20:30`);
 
-    const later = invoiceEmail(invoice, url, new Date("2026-11-03T10:20:31.000Z"));
+    const later = invoiceEmailData(invoice, url, new Date("2026-11-03T10:20:31.000Z"));
 
-    assert(later.idempotencyKey !== message.idempotencyKey, "a send a second later is another message");
+    assert(later.idempotencyKey !== data.idempotencyKey, "a send a second later is another message");
   });
 
-  test("invoiceEmail escapes a name with markup in it and refuses an invoice with no billing email", () => {
+  test("the body of the email greets the client, says what is due and links to the invoice", () => {
     setUp();
 
-    const named = createInvoice({
-      clientId: newClientId(),
-      billTo: { ...BILL_TO, name: "Fitch & <Sons>" },
-      lines: LINES,
+    const invoice = sent("2026-11-02");
+    const data = invoiceEmailData(invoice, "https://example.test/pay/abc");
+    const body = new InvoiceBody({ data }).toHtml();
+
+    assert(body.includes("Northwind Outfitters"), "the client's name");
+    assert(body.includes("for $1,750.00 is due Dec 2, 2026."), "the amount owed and the due day");
+    assert(body.includes("https://example.test/pay/abc"), "the link");
+    assert(body.includes("View invoice"), "the words of the link");
+    assert(!body.includes("<html"), "the body has no html element");
+  });
+
+  test("an invoice with no billing email has data with no address, and the hook decides", () => {
+    const seen: InvoiceEmailData[] = [];
+
+    setUp({
+      sendInvoice: (data) => {
+        seen.push(data);
+
+        return data.to !== null;
+      },
     });
-
-    const message = invoiceEmail(issueInvoice(named.id, "2026-11-02"), "https://example.test/pay/abc");
-
-    assert(message.html.includes("Hello Fitch &amp; &lt;Sons&gt;,"), "escaped in the html");
-    assert(message.text.includes("Hello Fitch & <Sons>,"), "as typed in the text");
 
     const noEmail = createInvoice({
       clientId: newClientId(),
@@ -284,11 +311,11 @@ test("hooks", () => {
       lines: LINES,
     });
 
-    assert(
-      throws(() => invoiceEmail(issueInvoice(noEmail.id, "2026-11-02"), "https://example.test/pay/abc"))
-        .message.includes("billing email"),
-      "names what is missing",
-    );
+    const result = sendInvoice(noEmail.id);
+
+    equal(seen.map((data) => data.to), [null]);
+    equal(result.emailed, false);
+    equal(result.invoice.status, InvoiceStatus.Sent);
   });
 
   test("sendInvoice with no hook issues the draft and returns the link to copy", () => {
@@ -306,8 +333,10 @@ test("hooks", () => {
     const sentTo: string[] = [];
 
     setUp({
-      sendInvoice: (invoice) => {
-        sentTo.push(invoice.id);
+      sendInvoice: (data) => {
+        sentTo.push(data.invoiceId);
+
+        return true;
       },
     });
 

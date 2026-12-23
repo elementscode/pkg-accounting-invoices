@@ -1,5 +1,5 @@
 import { Request, Response } from "@elements/app";
-import { accountingInvoicesHooks, accountingInvoicesOptions, authorize } from "../../configure";
+import { accountingInvoicesOptions, authorize, hasSendHook } from "../../configure";
 import { AccountingInvoicesAction, Business, InvoiceWithLines, invoiceNumber, todayOn } from "../../models";
 import { findInvoice } from "../../services";
 import { invoiceUrl } from "../../tokens";
@@ -47,6 +47,6 @@ export default function load(req: Request, res: Response): InvoiceData {
     business: options.business,
     invoice,
     url: options.tokenSecret === "" ? "" : invoiceUrl(invoice.id),
-    emails: accountingInvoicesHooks().sendInvoice !== undefined,
+    emails: hasSendHook(),
   };
 }

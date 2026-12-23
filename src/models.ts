@@ -234,6 +234,43 @@ export interface InvoiceFilter {
   today?: string;
 }
 
+/** A tab of the invoices page. "open" holds every sent invoice with a balance that is not late. "" is every invoice. */
+export type InvoiceTab = "" | "draft" | "open" | "overdue" | "paid" | "void";
+
+/** An aging figure a list is narrowed to. "all" is every invoice that is still owed. "" is no such filter. */
+export type AgingFilter = "" | "all" | AgingBucket;
+
+/** Which invoices `listInvoicesPage` returns. A part left out, or "", is a filter that is not set. */
+export interface InvoiceListFilter {
+  tab?: InvoiceTab;
+  aging?: AgingFilter;
+
+  /** An issue month such as "2026-11". */
+  month?: string;
+  clientId?: string;
+
+  /** The day the states are worked out for. The current day with none. */
+  today?: string;
+}
+
+/** One page of the invoices a filter matches, and what every matching invoice adds up to. */
+export interface InvoiceListPage {
+  /** The invoices of this page, the newest number first. */
+  invoices: Invoice[];
+
+  /** How many invoices match, over every page. */
+  total: number;
+
+  /** The sum of the totals of every matching invoice. */
+  totalCents: number;
+
+  /** The sum of the balances of every matching invoice. */
+  balanceCents: number;
+
+  /** The page the invoices are from, counted from 1. A page past the last is the last. */
+  page: number;
+}
+
 /** What clients owe, by how late it is. */
 export interface Aging {
   currentCents: number;
@@ -265,7 +302,39 @@ export interface MonthInvoiced {
   invoices: number;
 }
 
-/** What `sendInvoice` did: the invoice, its public link, and whether the app's hook was given it to send. */
+/**
+ * What the email of one invoice says. The `sendInvoice` hook is given it,
+ * the app passes it to its own `@email` template, and `<InvoiceBody>` draws
+ * it.
+ */
+export interface InvoiceEmailData {
+  /** The invoice's billing email, which the email is sent to. Null when the invoice has none. */
+  to: string | null;
+
+  /** The name the invoice is addressed to. */
+  name: string;
+
+  /** The subject of the email, such as "Invoice INV-0042 from Harbor Ledger Studio". */
+  subject: string;
+
+  /** One sentence: the invoice's number, the business, the amount still owed and the due day. */
+  summary: string;
+
+  /** The public link of the invoice. It is absolute. */
+  url: string;
+
+  /** The id of the invoice in `accountingInvoices.invoices`. */
+  invoiceId: string;
+
+  /**
+   * "invoice:", the invoice's id, ":sent:" and the second it was sent. Two
+   * sends in the same second have the same key, so an app that must send a
+   * message once keys the send on it.
+   */
+  idempotencyKey: string;
+}
+
+/** What `sendInvoice` did: the invoice, its public link, and whether the app's hook sent its email. */
 export interface SentInvoice {
   invoice: InvoiceWithLines;
   url: string;

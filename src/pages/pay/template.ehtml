@@ -1,11 +1,11 @@
 import "./style.css";
 import type { PayData } from "./index";
 import { Button } from "@elements/ui/button";
+import { PageHeader } from "@elements/ui/page-header";
 import {
   InvoiceState,
   formatDay,
   formatMoney,
-  invoiceNumber,
   invoiceState,
   invoiceStateName,
 } from "../../models";
@@ -50,13 +50,9 @@ function onPrint(): void {
   data: PayData,
 )>
   <div class="accounting-invoices-pay stack is-xl">
-    <header class="accounting-invoices-pay-head">
-      <div class="stack is-xs">
-        <h1>Invoice {invoiceNumber(data.invoice.number, data.numberPrefix)} from {data.business.name}</h1>
-        <p class="accounting-invoices-pay-status">{status(data)}</p>
-      </div>
-      <Button onclick={() => onPrint()}>Print</Button>
-    </header>
+    <PageHeader title={data.title} description={status(data)}>
+      <Button slot="actions" onclick={() => onPrint()}>Print</Button>
+    </PageHeader>
 
     <InvoiceDocument
       invoice={data.invoice}

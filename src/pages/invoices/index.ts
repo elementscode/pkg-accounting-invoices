@@ -4,27 +4,16 @@ import {
   AGING_BUCKETS,
   AccountingInvoicesAction,
   Aging,
-  AgingBucket,
+  AgingFilter,
   Invoice,
-  InvoiceState,
-  addDays,
-  agingBucket,
-  agingOf,
-  invoiceState,
-  isOwed,
+  InvoiceTab,
   todayOn,
 } from "../../models";
-import { listInvoices } from "../../services";
-
-/** The tabs of the invoices page. "" is every invoice. */
-export type StateFilter = "" | "draft" | "open" | "overdue" | "paid" | "void";
-
-/** An aging figure the list is narrowed to. "all" is every invoice that is still owed. */
-export type AgingFilter = "" | "all" | AgingBucket;
+import { INVOICES_PAGE, aging, latestBillToName, listInvoicesPage } from "../../services";
 
 /** What the list is narrowed to. An empty string is a filter that is not set. */
 export interface InvoicesFilter {
-  state: StateFilter;
+  state: InvoiceTab;
   aging: AgingFilter;
 
   /** An issue month such as "2026-11". */
@@ -35,11 +24,16 @@ export interface InvoicesFilter {
 }
 
 /**
- * What the invoices page shows. title is the page's title, for the app's
- * <title>. path and clientPath are from the app's config, and the links in
+ * What the invoices page shows: one page of the invoices the filter
+ * matches. path and clientPath are from the app's config, and the links in
  * the page start with them. aging counts every invoice, whatever the filter.
  */
 export interface InvoicesData {
+  /**
+   * The page's title, which the template writes as its h1 and the app
+   * writes in its <title>. An app that names the page otherwise in its menu
+   * sets it on the data it passes to the template.
+   */
   title: string;
   path: string;
   clientPath: string;
@@ -51,10 +45,25 @@ export interface InvoicesData {
 
   /** The name the client filter is shown with: the bill-to name of the client's newest invoice. */
   clientName: string;
+
+  /** One page of the invoices the filter matches, the newest number first. */
   invoices: Invoice[];
+
+  /** How many invoices the filter matches, over every page. */
+  total: number;
+
+  /** The sums of the totals and of the balances of every invoice the filter matches. */
+  totalCents: number;
+  balanceCents: number;
+
+  /** The page the invoices are from, counted from 1. */
+  page: number;
+
+  /** The most invoices one page holds. */
+  pageSize: number;
 }
 
-const STATES: StateFilter[] = ["draft", "open", "overdue", "paid", "void"];
+const STATES: InvoiceTab[] = ["draft", "open", "overdue", "paid", "void"];
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -65,49 +74,12 @@ function chosen<T extends string>(value: unknown, known: readonly T[]): T | "" {
   return known.find((each) => each === value) ?? "";
 }
 
-/* The last day of a month such as "2026-11". */
-function lastDay(month: string): string {
-  const year = Number(month.slice(0, 4));
-  const next = Number(month.slice(5, 7)) + 1;
-  const firstOfNext = next === 13 ? `${year + 1}-01-01` : `${year}-${String(next).padStart(2, "0")}-01`;
-
-  return addDays(firstOfNext, -1);
-}
-
-/* True when the invoice is under the tab. The Open tab holds every sent
-   invoice with a balance that is not late, paid in part or not at all. */
-function underTab(invoice: Invoice, state: StateFilter, today: string): boolean {
-  const actual = invoiceState(invoice, today);
-
-  if (state === "") {
-    return true;
-  }
-
-  if (state === "open") {
-    return actual === InvoiceState.Open || actual === InvoiceState.PartlyPaid;
-  }
-
-  return actual === state;
-}
-
-function inAging(invoice: Invoice, aging: AgingFilter, today: string): boolean {
-  if (aging === "") {
-    return true;
-  }
-
-  if (!isOwed(invoice) || invoice.dueOn === null) {
-    return false;
-  }
-
-  return aging === "all" || agingBucket(invoice.dueOn, today) === aging;
-}
-
 /**
- * Loads the invoices page. The query narrows the list: `state` is draft,
- * open, overdue, paid or void, `aging` is an aging bucket or all, `month`
- * is an issue month such as 2026-11, and `client` is a client's id. A value
- * the page does not know is ignored. It has a route's signature, so an
- * app's route passes its own req and res.
+ * Loads one page of the invoices page. The query narrows the list: `state`
+ * is draft, open, overdue, paid or void, `aging` is an aging bucket or all,
+ * `month` is an issue month such as 2026-11, and `client` is a client's id.
+ * `page` counts from 1. A value the page does not know is ignored. It has a
+ * route's signature, so an app's route passes its own req and res.
  *
  * @server
  */
@@ -117,25 +89,18 @@ export default function load(req: Request, res: Response): InvoicesData {
   const options = accountingInvoicesOptions();
   const today = todayOn();
   const query = req.query ?? {};
-  const month = typeof query.month === "string" && MONTH.test(query.month) ? query.month : "";
-  const client = typeof query.client === "string" && ID.test(query.client) ? query.client : "";
 
   const filter: InvoicesFilter = {
     state: chosen(query.state, STATES),
     aging: chosen(query.aging, ["all", ...AGING_BUCKETS] as const),
-    month,
-    client,
+    month: typeof query.month === "string" && MONTH.test(query.month) ? query.month : "",
+    client: typeof query.client === "string" && ID.test(query.client) ? query.client : "",
   };
 
-  const every = listInvoices();
-  const ofClient = every.filter((invoice) => invoice.clientId === client);
-
-  const invoices = every.filter((invoice) => {
-    return (client === "" || invoice.clientId === client)
-      && (month === "" || (invoice.issuedOn !== null && invoice.issuedOn >= `${month}-01` && invoice.issuedOn <= lastDay(month)))
-      && underTab(invoice, filter.state, today)
-      && inAging(invoice, filter.aging, today);
-  });
+  const list = listInvoicesPage(
+    { tab: filter.state, aging: filter.aging, month: filter.month, clientId: filter.client, today },
+    Number(query.page ?? 1),
+  );
 
   return {
     title: "Invoices",
@@ -144,9 +109,14 @@ export default function load(req: Request, res: Response): InvoicesData {
     numberPrefix: options.numberPrefix,
     currency: options.currency,
     today,
-    aging: agingOf(every, today),
+    aging: aging(today),
     filter,
-    clientName: ofClient[0]?.billToName ?? "",
-    invoices,
+    clientName: filter.client === "" ? "" : latestBillToName(filter.client) ?? "",
+    invoices: list.invoices,
+    total: list.total,
+    totalCents: list.totalCents,
+    balanceCents: list.balanceCents,
+    page: list.page,
+    pageSize: INVOICES_PAGE,
   };
 }

@@ -1,6 +1,7 @@
 import "./style.css";
 import type { InvoiceData } from "./index";
 import { redirect } from "@elements/app";
+import { Alert } from "@elements/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,8 +13,10 @@ import { Button } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
 import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
 import { Field } from "@elements/ui/field";
+import { FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { Textarea } from "@elements/ui/textarea";
 import {
@@ -404,17 +407,14 @@ function onSaveDetails(page: InvoicePage): void {
   private page: InvoicePage = pageOf(data),
 )>
   <div class="accounting-invoices-invoice stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow"><a href={data.path}>Invoices</a></p>
-      <div class="cluster is-md">
-        <h1>Invoice {numberOf(page, data)}</h1>
-        <Badge variant={badge(stateOf(page, data))}>{invoiceStateName(page.invoice, data.today)}</Badge>
-      </div>
-      <p class="lede">
+    <PageHeader title={data.title} backHref={data.path} backText="Invoices">
+      <Badge slot="badge" variant={badge(stateOf(page, data))}>{invoiceStateName(page.invoice, data.today)}</Badge>
+
+      <p slot="description">
         <a href={`${data.clientPath}/${page.invoice.clientId}`}>{page.invoice.billToName}</a>,
         {money(page.invoice.balanceCents, page)} due of {money(page.invoice.totalCents, page)}
       </p>
-    </header>
+    </PageHeader>
 
     <section class="accounting-invoices-bar" aria-label="Actions for this invoice">
       <div class="accounting-invoices-bar-actions">
@@ -522,47 +522,47 @@ function onSaveDetails(page: InvoicePage): void {
             </table>
           </Table>
 
-          <form class="accounting-invoices-editor-form" onsubmit={() => onSaveLine(page)}>
-            <Field label="Description" class="is-grow" reserveError={false}>
-              <Input name="description" value={page.line.description} placeholder="Design review" required />
-            </Field>
+          <form onsubmit={() => onSaveLine(page)}>
+            <FormSection>
+              <Field label="Description" reserveError={false}>
+                <Input name="description" value={page.line.description} placeholder="Design review" required />
+              </Field>
 
-            <Field label="Hours or units" class="is-number" reserveError={false}>
-              <Input name="quantity" value={page.line.quantity} inputmode="decimal" required />
-            </Field>
+              <FormRow>
+                <Field label="Hours or units" reserveError={false}>
+                  <Input name="quantity" value={page.line.quantity} inputmode="decimal" required />
+                </Field>
 
-            <Field label="Rate" class="is-number" reserveError={false}>
-              <Input name="rate" value={page.line.rate} placeholder="150.00" inputmode="decimal" required />
-            </Field>
+                <Field label="Rate" reserveError={false}>
+                  <Input name="rate" value={page.line.rate} placeholder="150.00" inputmode="decimal" required />
+                </Field>
+              </FormRow>
 
-            <div class="cluster is-sm">
-              <Button type="submit" variant="primary" loading={page.busy === "line"}>{lineSaveLabel(page)}</Button>
-              <Button e:if={page.line.id !== ""} onclick={() => clearLine(page)}>Cancel</Button>
-            </div>
+              <Alert e:if={page.lineError !== ""} variant="danger" description={page.lineError} />
+
+              <Button slot="footer" type="submit" variant="primary" loading={page.busy === "line"}>
+                {lineSaveLabel(page)}
+              </Button>
+              <Button e:if={page.line.id !== ""} slot="footer" onclick={() => clearLine(page)}>Cancel</Button>
+            </FormSection>
           </form>
 
-          <p e:if={page.lineError !== ""} class="accounting-invoices-editor-error" role="alert">{page.lineError}</p>
+          <form onsubmit={() => onSaveDetails(page)}>
+            <FormSection>
+              <Field label="Due" description="Empty uses the usual terms." reserveError={false}>
+                <Input name="dueOn" type="date" value={page.dueOn} />
+              </Field>
 
-          <form class="accounting-invoices-editor-form" onsubmit={() => onSaveDetails(page)}>
-            <Field
-              label="Due"
-              class="is-date"
-              description="Empty uses the usual terms."
-              reserveError={false}
-            >
-              <Input name="dueOn" type="date" value={page.dueOn} />
-            </Field>
+              <Field
+                label="Notes"
+                description="Printed at the foot of the invoice, such as how to pay."
+                reserveError={false}
+              >
+                <Textarea name="notes" value={page.notes} rows={2} />
+              </Field>
 
-            <Field
-              label="Notes"
-              class="is-grow"
-              description="Printed at the foot of the invoice, such as how to pay."
-              reserveError={false}
-            >
-              <Textarea name="notes" value={page.notes} rows={2} />
-            </Field>
-
-            <Button type="submit" loading={page.busy === "details"}>Save details</Button>
+              <Button slot="footer" type="submit" loading={page.busy === "details"}>Save details</Button>
+            </FormSection>
           </form>
         </div>
       </CardContent>
@@ -583,7 +583,7 @@ function onSaveDetails(page: InvoicePage): void {
       triggers=".accounting-invoices-bar-pay"
     >
       <form class="stack is-lg" onsubmit={() => onPay(page)}>
-        <div class="accounting-invoices-pay-fields">
+        <FormSection>
           <Field label="Day received">
             <Input name="paidOn" type="date" value={page.payment.paidOn} required />
           </Field>
@@ -599,11 +599,9 @@ function onSaveDetails(page: InvoicePage): void {
           <Field label="Note" description="A check number or a bank reference.">
             <Input name="note" value={page.payment.note} />
           </Field>
-        </div>
+        </FormSection>
 
-        <p e:if={page.payment.error !== ""} class="accounting-invoices-editor-error" role="alert">
-          {page.payment.error}
-        </p>
+        <Alert e:if={page.payment.error !== ""} variant="danger" description={page.payment.error} />
 
         <DialogFooter>
           <DialogClose><Button variant="outline">Cancel</Button></DialogClose>
