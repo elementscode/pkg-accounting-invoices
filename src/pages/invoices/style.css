@@ -46,6 +46,42 @@
     color: var(--danger-ink);
   }
 
+  /* Every address of the list ends at the figures. The margin keeps the
+     tabs over them in view when the browser opens the page there. */
+  .accounting-invoices-aging {
+    scroll-margin-top: var(--space-20);
+  }
+
+  /* Each column has a set width and the client takes the rest, so no
+     column changes width as the page loads or from one page to the next.
+     A client's name too long for its column ends in an ellipsis. */
+  .accounting-invoices-table > table {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 50rem;
+  }
+
+  .accounting-invoices-col-number {
+    width: 8rem;
+  }
+
+  .accounting-invoices-col-day {
+    width: 8rem;
+  }
+
+  .accounting-invoices-col-state {
+    width: 8.5rem;
+  }
+
+  .accounting-invoices-col-money {
+    width: 9rem;
+  }
+
+  .accounting-invoices-client {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .accounting-invoices-number {
     font-variant-numeric: tabular-nums;
     font-weight: var(--weight-medium);

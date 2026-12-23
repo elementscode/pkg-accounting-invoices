@@ -147,10 +147,10 @@ test("pages", () => {
     assert(links.includes(`/books/invoices/${late.id}`), "the number links to the invoice");
     assert(links.includes(`/books/invoices/${made.id}`), "the draft links to the invoice");
     assert(links.includes(`/crm/clients/${clientId}`), "the client links to the client page");
-    assert(links.includes(`/books/invoices?state=overdue&client=${clientId}`), "a tab keeps the client filter");
-    assert(links.includes(`/books/invoices?aging=days1to30&client=${clientId}`), "an aging figure filters the list");
-    assert(links.includes(`/books/invoices?aging=all&client=${clientId}`), "the total filters the list");
-    assert(links.includes("/books/invoices"), "the chip removes the client filter");
+    assert(links.includes(`/books/invoices?state=overdue&client=${clientId}#accounting-invoices-list`), "a tab keeps the client filter");
+    assert(links.includes(`/books/invoices?aging=days1to30&client=${clientId}#accounting-invoices-list`), "an aging figure filters the list");
+    assert(links.includes(`/books/invoices?aging=all&client=${clientId}#accounting-invoices-list`), "the total filters the list");
+    assert(links.includes("/books/invoices#accounting-invoices-list"), "the chip removes the client filter");
 
     for (const link of links) {
       assert(link.startsWith("/books/invoices") || link.startsWith("/crm/clients"), `${link} is under a path option`);
@@ -171,9 +171,9 @@ test("pages", () => {
     equal(data.invoices.length, 1);
     has(page, "Issued in March 2001");
     has(page, "Remove the filter Over 60 days");
-    assert(links.includes(`/invoices?month=2001-03&client=${clientId}`), "the aging chip removes the aging filter");
-    assert(links.includes(`/invoices?aging=over60&client=${clientId}`), "the month chip removes the month filter");
-    assert(links.includes("/invoices?aging=over60&month=2001-03"), "the client chip removes the client filter");
+    assert(links.includes(`/invoices?month=2001-03&client=${clientId}#accounting-invoices-list`), "the aging chip removes the aging filter");
+    assert(links.includes(`/invoices?aging=over60&client=${clientId}#accounting-invoices-list`), "the month chip removes the month filter");
+    assert(links.includes("/invoices?aging=over60&month=2001-03#accounting-invoices-list"), "the client chip removes the client filter");
   });
 
   test("the invoices page says what to do when nothing is listed", () => {

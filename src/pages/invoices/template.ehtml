@@ -55,6 +55,11 @@ const TABS: Tab[] = [
 
 const FILTERS: (keyof InvoicesFilter)[] = ["state", "aging", "month", "client"];
 
+/* The id of the aging figures, which every address of the list ends at. A
+   tab, a figure, a filter or a page loads the list again, and the browser
+   opens it with the tabs, the figures and the top of the table in view. */
+const LIST_ID = "accounting-invoices-list";
+
 /* The address of the list with a filter changed, at a page. An empty filter
    and the first page are left out of the address. */
 function listUrl(
@@ -77,10 +82,10 @@ function listUrl(
   }
 
   if (parts.length === 0) {
-    return path;
+    return `${path}#${LIST_ID}`;
   }
 
-  return `${path}?${parts.join("&")}`;
+  return `${path}?${parts.join("&")}#${LIST_ID}`;
 }
 
 function bucketCents(aging: Aging, bucket: AgingBucket): number {
@@ -226,7 +231,7 @@ function tabValue(state: InvoiceTab): string {
       </Tabs>
     </PageHeader>
 
-    <nav class="accounting-invoices-aging" aria-label="What clients owe, by how late it is">
+    <nav id={LIST_ID} class="accounting-invoices-aging" aria-label="What clients owe, by how late it is">
       <a
         e:for={figure of figures(data.aging)}
         class="accounting-invoices-aging-figure"
@@ -263,10 +268,19 @@ function tabValue(state: InvoiceTab): string {
         </BadgeLink>
       </Toolbar>
 
-      <ButtonLink e:if={filtered(data)} slot="empty" href={data.path}>Show every invoice</ButtonLink>
+      <ButtonLink e:if={filtered(data)} slot="empty" href={`${data.path}#${LIST_ID}`}>Show every invoice</ButtonLink>
 
-      <Table label="Invoices">
+      <Table label="Invoices" class="accounting-invoices-table">
         <table>
+          <colgroup>
+            <col class="accounting-invoices-col-number" />
+            <col />
+            <col class="accounting-invoices-col-day" />
+            <col class="accounting-invoices-col-day" />
+            <col class="accounting-invoices-col-state" />
+            <col class="accounting-invoices-col-money" />
+            <col class="accounting-invoices-col-money" />
+          </colgroup>
           <thead>
             <tr>
               <TableHead>Number</TableHead>
@@ -285,7 +299,7 @@ function tabValue(state: InvoiceTab): string {
                   {invoiceNumber(invoice.number, data.numberPrefix)}
                 </a>
               </TableCell>
-              <TableCell>
+              <TableCell class="accounting-invoices-client">
                 <a href={`${data.clientPath}/${invoice.clientId}`}>{invoice.billToName}</a>
               </TableCell>
               <TableCell>{dayOrDash(invoice.issuedOn)}</TableCell>
