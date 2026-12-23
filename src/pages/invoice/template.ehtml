@@ -234,11 +234,14 @@ function onSend(page: InvoicePage): void {
   page.busy = "";
 }
 
+/* Deletes the draft and opens the list. The button is no longer busy when
+   the browser leaves, so the page is not kept with a button that spins. */
 function onDeleteDraft(page: InvoicePage, data: InvoiceData): void {
   page.busy = "delete";
 
   try {
     deleteDraft(page.invoice.id);
+    page.busy = "";
     redirect(data.path);
   }
   catch (err) {
