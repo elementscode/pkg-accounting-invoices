@@ -13,7 +13,7 @@ app posts the entries there.
 
 ## Integration
 
-The examples are copied from the reference app `apps/services`, which also
+The examples are copied from the scaffold `apps/services`, which also
 installs `@elements/auth`, `@elements/accounting-ledger`,
 `@elements/work-clients`, `@elements/work-tasks` and `@elements/email`. The
 hooks below call all five.
@@ -24,7 +24,7 @@ hooks below call all five.
 elements install @elements/accounting-invoices
 ```
 
-### Config
+### Config Keys
 
 The package reads one section of the app's `config.jsoc`.
 
@@ -157,7 +157,7 @@ The package has three pages: the invoices page, the page of one invoice, and
 the public page a client opens from a signed link. Each is a page of the app,
 which holds `<html>` and the app's layout. This is the invoices page of
 `apps/services`. `shellFor`, `Shell`, `SiteLayout` and the favicon are files
-of that app. The page of one invoice is written the same way with
+of that scaffold. The page of one invoice is written the same way with
 `pages/invoice`, `InvoiceData` and `<Invoice {data} />`.
 
 ```ts app/pages/invoices/list/index.ts
