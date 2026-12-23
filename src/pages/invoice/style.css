@@ -47,6 +47,33 @@
     color: var(--danger-ink);
   }
 
+  /* The line a form's refused write is explained on. It keeps its height
+     while empty, so a message moves no field and no button. On a narrow
+     screen, and in a dialog, a message runs to two lines, so two are kept. */
+  .accounting-invoices-form-error {
+    min-height: calc(var(--text-sm) * var(--leading-snug));
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+    line-height: var(--leading-snug);
+  }
+
+  .accounting-invoices-form-error.is-two-lines {
+    min-height: calc(2 * var(--text-sm) * var(--leading-snug));
+  }
+
+  @media (max-width: 40rem) {
+    .accounting-invoices-form-error {
+      min-height: calc(2 * var(--text-sm) * var(--leading-snug));
+    }
+  }
+
+  /* The button reads "Add line" or "Save line". It is as wide as the wider
+     of the two, so the button beside it stays where it is. */
+  .accounting-invoices-line-save {
+    min-width: 6rem;
+  }
+
   /* Paper has no buttons. The invoice's own stylesheet removes everything
      around the sheet, and this covers a print of the page without it. */
   @media print {

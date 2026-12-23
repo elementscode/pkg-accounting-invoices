@@ -1,7 +1,6 @@
 import "./style.css";
 import type { InvoiceData } from "./index";
-import { redirect } from "@elements/app";
-import { Alert } from "@elements/ui/alert";
+import { flush, redirect } from "@elements/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,7 +67,7 @@ interface InvoicePage {
   invoice: InvoiceWithLines;
 
   /** The button whose action is running. It shows a spinner at its own size. */
-  busy: "" | "send" | "delete" | "void" | "pay" | "line" | "details";
+  busy: "" | "send" | "delete" | "void" | "pay" | "line" | "remove" | "details";
 
   /** True once this page sent the invoice, so its link is shown. */
   sent: boolean;
@@ -76,6 +75,9 @@ interface InvoicePage {
   messageKind: "notice" | "error";
   line: LineForm;
   lineError: string;
+
+  /** The line removed last, and the line the keyboard goes to after it. */
+  removed: { id: string; next: string };
   dueOn: string;
   notes: string;
   payment: PaymentForm;
@@ -96,6 +98,7 @@ function pageOf(data: InvoiceData): InvoicePage {
     messageKind: "notice",
     line: blankLine(),
     lineError: "",
+    removed: { id: "", next: "" },
     dueOn: data.invoice.dueOn ?? "",
     notes: data.invoice.notes ?? "",
     payment: {
@@ -217,7 +220,17 @@ function sentWords(emailed: boolean, invoice: InvoiceWithLines): string {
   return `Sent to ${invoice.billToEmail}.`;
 }
 
+/* True while an action of the page is running. A second press, or Enter
+   in a form, does nothing until the first has its answer. */
+function isBusy(page: InvoicePage): boolean {
+  return page.busy !== "";
+}
+
 function onSend(page: InvoicePage): void {
+  if (isBusy(page)) {
+    return;
+  }
+
   page.busy = "send";
 
   try {
@@ -237,6 +250,10 @@ function onSend(page: InvoicePage): void {
 /* Deletes the draft and opens the list. The button is no longer busy when
    the browser leaves, so the page is not kept with a button that spins. */
 function onDeleteDraft(page: InvoicePage, data: InvoiceData): void {
+  if (isBusy(page)) {
+    return;
+  }
+
   page.busy = "delete";
 
   try {
@@ -250,7 +267,45 @@ function onDeleteDraft(page: InvoicePage, data: InvoiceData): void {
   }
 }
 
+/* Puts the keyboard on the first of the given controls that is on the page,
+   without scrolling the window. Each is a selector under the page's root. */
+function focusFirst(selectors: string[]): void {
+  flush();
+
+  for (const selector of selectors) {
+    const found = document.querySelector<HTMLElement>(`.accounting-invoices-invoice ${selector}`);
+
+    if (found !== null) {
+      found.focus({ preventScroll: true });
+
+      return;
+    }
+  }
+}
+
+/* The control the keyboard returns to when a dialog of the bar closes: the
+   button that opened it, or Print when that button is gone, as it is once
+   the invoice is paid or void. */
+function barFocus(opener: string): HTMLElement | null {
+  flush();
+
+  const root = ".accounting-invoices-invoice";
+
+  return (
+    document.querySelector<HTMLElement>(`${root} [data-invoice-action="${opener}"]`) ??
+    document.querySelector<HTMLElement>(`${root} [data-invoice-action="print"]`)
+  );
+}
+
+function lineControl(lineId: string, control: "change" | "remove"): string {
+  return `[data-invoice-line="${lineId}"] [data-invoice-line-${control}]`;
+}
+
 function onVoid(page: InvoicePage): void {
+  if (isBusy(page)) {
+    return;
+  }
+
   page.busy = "void";
 
   try {
@@ -262,6 +317,7 @@ function onVoid(page: InvoicePage): void {
   }
 
   page.busy = "";
+  barFocus("void")?.focus({ preventScroll: true });
 }
 
 async function onCopy(page: InvoicePage, url: string): Promise<void> {
@@ -289,6 +345,10 @@ function startPayment(page: InvoicePage, data: InvoiceData): void {
 }
 
 function onPay(page: InvoicePage): void {
+  if (isBusy(page)) {
+    return;
+  }
+
   const amountCents = parseCents(page.payment.amount);
 
   if (amountCents === null) {
@@ -319,17 +379,31 @@ function onPay(page: InvoicePage): void {
   page.busy = "";
 }
 
+/* Puts the line in the form, and the keyboard in the form's first field,
+   which the browser brings into view. */
 function editLine(page: InvoicePage, line: Line): void {
   page.line.id = line.id;
   page.line.description = line.description;
   page.line.quantity = String(line.quantity);
   page.line.rate = (line.unitPriceCents / 100).toFixed(2);
   page.lineError = "";
+
+  flush();
+  document.querySelector<HTMLElement>(".accounting-invoices-invoice [data-invoice-line-form] input")?.focus();
 }
 
 function clearLine(page: InvoicePage): void {
   Object.assign(page.line, blankLine());
   page.lineError = "";
+}
+
+/* Leaves the line as it was. The keyboard goes back to the Change button
+   of that line. */
+function onCancelLine(page: InvoicePage): void {
+  const lineId = page.line.id;
+
+  clearLine(page);
+  focusFirst([lineControl(lineId, "change"), "[data-invoice-line-form] input"]);
 }
 
 function lineSaveLabel(page: InvoicePage): string {
@@ -341,6 +415,10 @@ function lineSaveLabel(page: InvoicePage): string {
 }
 
 function onSaveLine(page: InvoicePage): void {
+  if (isBusy(page)) {
+    return;
+  }
+
   const unitPriceCents = parseCents(page.line.rate);
   const quantity = Number(page.line.quantity);
 
@@ -350,18 +428,27 @@ function onSaveLine(page: InvoicePage): void {
     return;
   }
 
+  const lineId = page.line.id;
+
   page.busy = "line";
   page.lineError = "";
 
   try {
     page.invoice = saveLine(page.invoice.id, {
-      id: page.line.id === "" ? undefined : page.line.id,
+      id: lineId === "" ? undefined : lineId,
       description: page.line.description,
       quantity,
       unitPriceCents,
     });
 
     clearLine(page);
+    page.busy = "";
+
+    /* A changed line gives the keyboard back to its Change button. An added
+       line leaves it in the form, ready for the next line. */
+    focusFirst([lineControl(lineId, "change"), "[data-invoice-line-form] input"]);
+
+    return;
   }
   catch (err) {
     page.lineError = (err as Error).message;
@@ -370,7 +457,18 @@ function onSaveLine(page: InvoicePage): void {
   page.busy = "";
 }
 
+/* Removes the line. The keyboard goes to Remove on the line that takes its
+   place, or on the line before it, or to the form when no line is left. */
 function onRemoveLine(page: InvoicePage, line: Line): void {
+  const lines = page.invoice.lines;
+  const at = lines.findIndex((each) => each.id === line.id);
+  const next = lines[at + 1] ?? lines[at - 1];
+
+  if (isBusy(page)) {
+    return;
+  }
+
+  page.busy = "remove";
   page.lineError = "";
 
   try {
@@ -379,13 +477,52 @@ function onRemoveLine(page: InvoicePage, line: Line): void {
     if (page.line.id === line.id) {
       clearLine(page);
     }
+
+    page.busy = "";
+    page.removed.id = line.id;
+    page.removed.next = next ? next.id : "";
+    focusFirst([lineControl(page.removed.next, "remove"), "[data-invoice-line-form] input"]);
+
+    return;
   }
   catch (err) {
     page.lineError = (err as Error).message;
   }
+
+  page.busy = "";
+}
+
+/* Where the keyboard goes when the question of a line closes: back to the
+   line's Remove button when the line was kept, and when it was removed, to
+   Remove on the line that took its place, or to the form when none is left.
+   The question is over the page until it closes, and nothing under it takes
+   the keyboard before then. */
+function removeFocus(page: InvoicePage, lineId: string): HTMLElement | boolean {
+  if (page.removed.id !== lineId) {
+    return true;
+  }
+
+  flush();
+
+  const root = ".accounting-invoices-invoice";
+
+  return (
+    document.querySelector<HTMLElement>(`${root} ${lineControl(page.removed.next, "remove")}`) ??
+    document.querySelector<HTMLElement>(`${root} [data-invoice-line-form] input`) ??
+    true
+  );
+}
+
+/* What a line is, for the question asked before it is removed. */
+function lineWords(line: Line, page: InvoicePage): string {
+  return `${line.description}, ${money(line.amountCents, page)}.`;
 }
 
 function onSaveDetails(page: InvoicePage): void {
+  if (isBusy(page)) {
+    return;
+  }
+
   page.busy = "details";
 
   try {
@@ -446,6 +583,7 @@ function onSaveDetails(page: InvoicePage): void {
           e:if={isOwing(page, data)}
           variant="primary"
           class="accounting-invoices-bar-pay"
+          data-invoice-action="pay"
           onclick={() => startPayment(page, data)}
         >
           Record payment
@@ -466,17 +604,18 @@ function onSaveDetails(page: InvoicePage): void {
 
         <AlertDialog
           e:if={isOwing(page, data) && page.invoice.payments.length === 0}
+          finalFocus={() => barFocus("void")}
           title="Make this invoice void?"
           description="A void invoice bills nothing and cannot be sent again. It keeps its number and stays in the list."
         >
-          <Button slot="trigger" loading={page.busy === "void"}>Void</Button>
+          <Button slot="trigger" loading={page.busy === "void"} data-invoice-action="void">Void</Button>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep the invoice</AlertDialogCancel>
             <AlertDialogAction variant="danger" onclick={() => onVoid(page)}>Make void</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialog>
 
-        <Button e:if={!isDraft(page, data)} onclick={() => onPrint()}>Print</Button>
+        <Button e:if={!isDraft(page, data)} data-invoice-action="print" onclick={() => onPrint()}>Print</Button>
       </div>
 
       <div class="accounting-invoices-bar-link">
@@ -497,6 +636,44 @@ function onSaveDetails(page: InvoicePage): void {
     <Card e:if={isDraft(page, data)} class="accounting-invoices-editor" title="Lines">
       <CardContent>
         <div class="stack is-lg">
+          <form data-invoice-line-form onsubmit={() => onSaveLine(page)}>
+            <FormSection>
+              <Field label="Description">
+                <Input name="description" value={page.line.description} placeholder="Design review" required />
+              </Field>
+
+              <FormRow>
+                <Field label="Hours or units">
+                  <Input name="quantity" value={page.line.quantity} inputmode="decimal" required />
+                </Field>
+
+                <Field label="Rate">
+                  <Input name="rate" value={page.line.rate} placeholder="150.00" inputmode="decimal" required />
+                </Field>
+              </FormRow>
+
+              <p class="accounting-invoices-form-error" role="alert">{page.lineError}</p>
+
+              <Button
+                slot="footer"
+                type="submit"
+                variant="primary"
+                class="accounting-invoices-line-save"
+                loading={page.busy === "line"}
+              >
+                {lineSaveLabel(page)}
+              </Button>
+              <Button
+                slot="footer"
+                disabled={page.line.id === ""}
+                focusableWhenDisabled
+                onclick={() => onCancelLine(page)}
+              >
+                Cancel
+              </Button>
+            </FormSection>
+          </form>
+
           <Table e:if={page.invoice.lines.length > 0} label="The lines of this draft">
             <table>
               <thead>
@@ -511,55 +688,39 @@ function onSaveDetails(page: InvoicePage): void {
                 </tr>
               </thead>
               <tbody>
-                <tr e:for={line of page.invoice.lines}>
+                <tr e:for={line of page.invoice.lines} data-invoice-line={line.id}>
                   <TableCell wrap>{line.description}</TableCell>
                   <TableCell align="end">{formatQuantity(line.quantity)}</TableCell>
                   <TableCell align="end">{money(line.unitPriceCents, page)}</TableCell>
                   <TableCell align="end">{money(line.amountCents, page)}</TableCell>
                   <TableCell align="end">
-                    <Button variant="ghost" size="sm" onclick={() => editLine(page, line)}>Change</Button>
-                    <Button variant="ghost" size="sm" onclick={() => onRemoveLine(page, line)}>Remove</Button>
+                    <Button variant="ghost" size="sm" data-invoice-line-change onclick={() => editLine(page, line)}>Change</Button>
+                    <AlertDialog
+                      title="Remove this line?"
+                      description={lineWords(line, page)}
+                      finalFocus={() => removeFocus(page, line.id)}
+                    >
+                      <Button slot="trigger" variant="ghost" size="sm" data-invoice-line-remove>Remove</Button>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction variant="danger" onclick={() => onRemoveLine(page, line)}>Remove</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialog>
                   </TableCell>
                 </tr>
               </tbody>
             </table>
           </Table>
 
-          <form onsubmit={() => onSaveLine(page)}>
-            <FormSection>
-              <Field label="Description" reserveError={false}>
-                <Input name="description" value={page.line.description} placeholder="Design review" required />
-              </Field>
-
-              <FormRow>
-                <Field label="Hours or units" reserveError={false}>
-                  <Input name="quantity" value={page.line.quantity} inputmode="decimal" required />
-                </Field>
-
-                <Field label="Rate" reserveError={false}>
-                  <Input name="rate" value={page.line.rate} placeholder="150.00" inputmode="decimal" required />
-                </Field>
-              </FormRow>
-
-              <Alert e:if={page.lineError !== ""} variant="danger" description={page.lineError} />
-
-              <Button slot="footer" type="submit" variant="primary" loading={page.busy === "line"}>
-                {lineSaveLabel(page)}
-              </Button>
-              <Button e:if={page.line.id !== ""} slot="footer" onclick={() => clearLine(page)}>Cancel</Button>
-            </FormSection>
-          </form>
-
           <form onsubmit={() => onSaveDetails(page)}>
             <FormSection>
-              <Field label="Due" description="Empty uses the usual terms." reserveError={false}>
+              <Field label="Due" description="Empty uses the usual terms.">
                 <Input name="dueOn" type="date" value={page.dueOn} />
               </Field>
 
               <Field
                 label="Notes"
                 description="Printed at the foot of the invoice, such as how to pay."
-                reserveError={false}
               >
                 <Textarea name="notes" value={page.notes} rows={2} />
               </Field>
@@ -584,6 +745,7 @@ function onSaveDetails(page: InvoicePage): void {
       description={`${numberOf(page, data)} has a balance of ${money(page.invoice.balanceCents, page)}.`}
       size="sm"
       triggers=".accounting-invoices-bar-pay"
+      finalFocus={() => barFocus("pay")}
     >
       <form class="stack is-lg" onsubmit={() => onPay(page)}>
         <FormSection>
@@ -604,7 +766,7 @@ function onSaveDetails(page: InvoicePage): void {
           </Field>
         </FormSection>
 
-        <Alert e:if={page.payment.error !== ""} variant="danger" description={page.payment.error} />
+        <p class="accounting-invoices-form-error is-two-lines" role="alert">{page.payment.error}</p>
 
         <DialogFooter>
           <DialogClose><Button variant="outline">Cancel</Button></DialogClose>
