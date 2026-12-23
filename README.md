@@ -103,7 +103,7 @@ configure(opts?: AccountingInvoicesOptions, hooks?: AccountingInvoicesHooks): vo
 | `onPaid` | `(payment: Payment, invoice: InvoiceWithLines) => unknown` | A payment was recorded, in part or in full. `invoice` already counts it. The app debits the bank and credits accounts receivable. |
 | `onVoided` | `(invoice: InvoiceWithLines) => unknown` | A sent invoice was made void. The app reverses the entry of the issue and releases the billed time. |
 | `onLineRemoved` | `(line: Line, invoice: Invoice) => unknown` | A line was removed from a draft, or is a line of a draft that was deleted. The app releases the time the line billed. |
-| `sendInvoice` | `(invoice: InvoiceWithLines, url: string) => unknown` | After the issue has committed, with the public link, so the app can email it. With no hook, the invoice page shows the link with a Copy link button. |
+| `sendInvoice` | `(invoice: InvoiceWithLines, url: string) => unknown` | After the issue has committed, with the public link, so the app can email it. The package waits for a promise the hook returns. A hook that did not send answers `false`. With no hook, or after `false`, the invoice page shows the link with a Copy link button. |
 
 A hook may return a promise, as a function that reads the app's database
 does. The package waits for every hook. Each `on` hook is called inside the
@@ -226,9 +226,31 @@ app's hooks, its seed and its own pages can call them. The functions under
   `sendInvoice` hook with the invoice and its link. On a sent invoice it only
   calls the hook again. `SentInvoice` is
   `{ invoice: InvoiceWithLines; url: string; emailed: boolean }`, and
-  `emailed` is false when the app passed no hook.
+  `emailed` is false when the app passed no hook or its hook answered `false`.
 - `addPayment(input: NewPayment): InvoiceWithLines`.
 - `voidSentInvoice(id: string): InvoiceWithLines`.
+
+### The Invoice Email
+
+`invoiceEmail(invoice: InvoiceWithLines, url: string, sentAt?: Date): InvoiceEmail`
+writes the email that sends an invoice: a subject such as "Invoice INV-0042
+from Harbor Ledger Studio", and as HTML and as text the client's name, the
+invoice's number, the amount still owed, the due day and the public link.
+`InvoiceEmail` has the fields `send` of `@elements/email` takes: `to` (the
+invoice's billing email), `subject`, `html`, `text`, `kind: "transactional"`
+and `idempotencyKey`, which is `invoice:<id>:sent:<the second it was sent>`.
+It throws for an invoice with no billing email. An app's `sendInvoice` hook
+calls it:
+
+```ts
+sendInvoice: (invoice, url) => {
+  if (invoice.billToEmail === null) {
+    return false;
+  }
+
+  email.send(accountingInvoices.invoiceEmail(invoice, url));
+},
+```
 
 ## Pages
 

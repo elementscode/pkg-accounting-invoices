@@ -19,6 +19,7 @@ export {
   updateLine,
   voidInvoice,
 } from "./services";
+export { InvoiceEmail, invoiceEmail } from "./email";
 export { findInvoiceByToken, invoiceToken, invoiceUrl } from "./tokens";
 export {
   addPayment,

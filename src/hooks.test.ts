@@ -1,8 +1,9 @@
 import { test, assert, equal, throws, db } from "@elements/app";
-import { LINES, draft, pay, sent, setUp } from "./fixtures";
+import { invoiceEmail } from "./email";
+import { BILL_TO, LINES, draft, newClientId, pay, sent, setUp } from "./fixtures";
 import { Invoice, InvoiceStatus, InvoiceWithLines, Line, Payment } from "./models";
 import { deleteDraft, sendInvoice } from "./rpc";
-import { issueInvoice, removeDraft, removeLine, voidInvoice } from "./services";
+import { createInvoice, issueInvoice, removeDraft, removeLine, voidInvoice } from "./services";
 import { invoiceUrl } from "./tokens";
 
 /* The status the database holds for an invoice, read inside a hook to show
@@ -212,6 +213,82 @@ test("hooks", () => {
     equal(order, ["issued", "sent"]);
     equal(again.invoice.issuedOn, "2026-11-02");
     equal(again.emailed, true);
+  });
+
+  test("an async sendInvoice hook is waited for: false means not emailed, and a rejection is thrown", () => {
+    setUp({
+      sendInvoice: async () => false,
+    });
+
+    const notSent = sendInvoice(draft().id);
+
+    equal(notSent.emailed, false);
+    equal(notSent.invoice.status, InvoiceStatus.Sent);
+
+    setUp({
+      sendInvoice: async () => {
+        throw new Error("the mail server refused");
+      },
+    });
+
+    const made = draft();
+
+    equal(throws(() => sendInvoice(made.id)).message, "the mail server refused");
+
+    setUp({
+      sendInvoice: async () => {},
+    });
+
+    equal(sendInvoice(made.id).emailed, true);
+  });
+
+  test("invoiceEmail writes the client's name, the number, the amount due, the due day and the link", () => {
+    setUp();
+
+    const invoice = pay(sent("2026-11-02").id, 50000);
+    const url = invoiceUrl(invoice.id);
+    const message = invoiceEmail(invoice, url, new Date("2026-11-03T10:20:30.456Z"));
+
+    equal(message.to, "ap@northwind.test");
+    equal(message.kind, "transactional");
+    equal(message.subject, `Invoice INV-${String(invoice.number).padStart(4, "0")} from Harbor Ledger Studio`);
+    equal(message.idempotencyKey, `invoice:${invoice.id}:sent:2026-11-03T10:20:30`);
+    assert(message.text.includes("Hello Northwind Outfitters,"), "the client's name");
+    assert(message.text.includes("for $1,250.00 is due Dec 2, 2026."), "the amount still owed and the due day");
+    assert(message.text.includes(`View invoice: ${url}`), "the link as text");
+    assert(message.html.includes(`<a class="button" href="${url}">View invoice</a>`), "the link as a button");
+    assert(message.html.includes("for $1,250.00 is due Dec 2, 2026."), "the same sentence in the html");
+
+    const later = invoiceEmail(invoice, url, new Date("2026-11-03T10:20:31.000Z"));
+
+    assert(later.idempotencyKey !== message.idempotencyKey, "a send a second later is another message");
+  });
+
+  test("invoiceEmail escapes a name with markup in it and refuses an invoice with no billing email", () => {
+    setUp();
+
+    const named = createInvoice({
+      clientId: newClientId(),
+      billTo: { ...BILL_TO, name: "Fitch & <Sons>" },
+      lines: LINES,
+    });
+
+    const message = invoiceEmail(issueInvoice(named.id, "2026-11-02"), "https://example.test/pay/abc");
+
+    assert(message.html.includes("Hello Fitch &amp; &lt;Sons&gt;,"), "escaped in the html");
+    assert(message.text.includes("Hello Fitch & <Sons>,"), "as typed in the text");
+
+    const noEmail = createInvoice({
+      clientId: newClientId(),
+      billTo: { ...BILL_TO, email: null },
+      lines: LINES,
+    });
+
+    assert(
+      throws(() => invoiceEmail(issueInvoice(noEmail.id, "2026-11-02"), "https://example.test/pay/abc"))
+        .message.includes("billing email"),
+      "names what is missing",
+    );
   });
 
   test("sendInvoice with no hook issues the draft and returns the link to copy", () => {

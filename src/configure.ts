@@ -80,8 +80,11 @@ export interface AccountingInvoicesHooks {
 
   /**
    * Sends the client the link to the invoice, by email or any other way.
-   * It is called after the issue has committed. With no hook, the invoice
-   * page shows the link with a Copy link button.
+   * It is called after the issue has committed, and a promise it returns is
+   * waited for. `invoiceEmail(invoice, url)` writes the message for an app
+   * that sends through @elements/email. A hook that did not send, such as
+   * for an invoice with no billing email, answers false. With no hook, or
+   * after false, the invoice page shows the link with a Copy link button.
    */
   sendInvoice?: (invoice: InvoiceWithLines, url: string) => unknown;
 }
