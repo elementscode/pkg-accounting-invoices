@@ -603,7 +603,7 @@ export function createInvoice(input: NewInvoice): InvoiceWithLines {
   checkBillTo(input.billTo);
 
   if (!ID.test(input.clientId)) {
-    throw new ValidationError("An invoice names the id of its client.");
+    throw new ValidationError("clientId must be the client's id, a UUID.");
   }
 
   if (!CURRENCY.test(currency)) {

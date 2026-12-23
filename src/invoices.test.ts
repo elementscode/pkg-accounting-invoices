@@ -109,7 +109,7 @@ test("invoices", () => {
       const clientId = newClientId();
 
       refuses(() => createInvoice({ clientId, billTo: { ...BILL_TO, name: " " }, lines: [] }), "addressed to a name");
-      refuses(() => createInvoice({ clientId: "northwind", billTo: BILL_TO, lines: [] }), "id of its client");
+      refuses(() => createInvoice({ clientId: "northwind", billTo: BILL_TO, lines: [] }), "clientId must be the client's id, a UUID.");
       refuses(() => createInvoice({ clientId, billTo: BILL_TO, lines: [], currency: "usd" }), "three capital letters");
       refuses(() => createInvoice({ clientId, billTo: BILL_TO, lines: [], dueOn: "soon" }), "is not a day");
 
