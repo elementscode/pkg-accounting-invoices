@@ -16,6 +16,12 @@
     gap: var(--space-4);
   }
 
+  .accounting-invoices-pay-head h1 {
+    margin: 0;
+    font-size: var(--text-2xl);
+    line-height: 1.2;
+  }
+
   .accounting-invoices-pay-status {
     margin: 0;
     color: var(--ink-soft);

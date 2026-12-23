@@ -1,4 +1,10 @@
 @layer templates {
+  /* The page is as wide as the sheet of the invoice, so the buttons sit
+     over the sheet they act on. */
+  .accounting-invoices-invoice {
+    max-width: 52rem;
+  }
+
   /* The buttons for the invoice, and under them one line for its public
      link or what was just done. Both rows keep their height whatever the
      state of the invoice, so the invoice below does not move. */

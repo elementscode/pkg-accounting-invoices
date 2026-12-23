@@ -24,9 +24,13 @@
   .accounting-invoices-document-sheet p,
   .accounting-invoices-document-sheet h2,
   .accounting-invoices-document-sheet h3,
-  .accounting-invoices-document-sheet dl,
+  .accounting-invoices-document-sheet dt,
   .accounting-invoices-document-sheet dd {
     margin: 0;
+  }
+
+  .accounting-invoices-document-sheet dt {
+    font-weight: var(--weight-regular);
   }
 
   /* The sender on the left, and the word Invoice with its number on the right. */
@@ -77,6 +81,7 @@
     display: grid;
     grid-template-columns: auto auto;
     gap: var(--space-1) var(--space-4);
+    margin: 0;
     font-size: var(--text-sm);
   }
 
@@ -184,7 +189,7 @@
     grid-template-columns: 1fr auto;
     gap: var(--space-2) var(--space-8);
     width: min(100%, 22rem);
-    margin-inline-start: auto;
+    margin: 0 0 0 auto;
     font-size: var(--text-sm);
     break-inside: avoid;
   }
@@ -205,6 +210,11 @@
     font-size: var(--text-lg);
     font-weight: var(--weight-bold);
     border-top: 2px solid var(--ink);
+  }
+
+  /* The rule above the balance runs under both columns with no break. */
+  .accounting-invoices-document-totals dt.is-balance {
+    margin-inline-end: calc(-1 * var(--space-8));
   }
 
   .accounting-invoices-document-notes {
@@ -259,6 +269,9 @@
       min-height: 0 !important;
       overflow: visible !important;
       background: #fff !important;
+
+      /* Dark mode would paint the margins of the page dark. */
+      color-scheme: light !important;
     }
 
     body :not(.accounting-invoices-document, .accounting-invoices-document *, :has(.accounting-invoices-document)) {
