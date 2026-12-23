@@ -1,0 +1,77 @@
+@layer templates {
+  /* The buttons for the invoice, and under them one line for its public
+     link or what was just done. Both rows keep their height whatever the
+     state of the invoice, so the invoice below does not move. */
+  .accounting-invoices-bar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--bg-soft);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+  }
+
+  .accounting-invoices-bar-actions,
+  .accounting-invoices-bar-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    min-height: var(--space-10);
+  }
+
+  .accounting-invoices-bar-link .input {
+    flex: 1 1 14rem;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  .accounting-invoices-bar-message {
+    flex: 1 1 14rem;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .accounting-invoices-bar-message[data-kind="error"] {
+    color: var(--danger-ink);
+  }
+
+  /* The lines of a draft, with the form that adds or changes one. */
+  .accounting-invoices-editor-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-4);
+  }
+
+  .accounting-invoices-editor-form .is-grow {
+    flex: 1 1 14rem;
+  }
+
+  .accounting-invoices-editor-form .is-number {
+    flex: 0 1 8rem;
+  }
+
+  .accounting-invoices-editor-error {
+    margin: 0;
+    color: var(--danger-ink);
+  }
+
+  .accounting-invoices-pay-fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  /* Paper has no buttons. The invoice's own stylesheet removes everything
+     around the sheet, and this covers a print of the page without it. */
+  @media print {
+    .accounting-invoices-bar,
+    .accounting-invoices-editor {
+      display: none;
+    }
+  }
+}

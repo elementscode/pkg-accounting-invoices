@@ -1,0 +1,615 @@
+import "./style.css";
+import type { InvoiceData } from "./index";
+import { redirect } from "@elements/app";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@elements/ui/alert-dialog";
+import { Badge } from "@elements/ui/badge";
+import { Button } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { Textarea } from "@elements/ui/textarea";
+import {
+  InvoiceState,
+  InvoiceWithLines,
+  Line,
+  PAYMENT_METHODS,
+  PaymentMethod,
+  formatMoney,
+  formatQuantity,
+  invoiceNumber,
+  invoiceState,
+  invoiceStateName,
+  parseCents,
+  paymentMethodName,
+} from "../../models";
+import {
+  addPayment,
+  deleteDraft,
+  deleteLine,
+  saveInvoiceDetails,
+  saveLine,
+  sendInvoice,
+  voidSentInvoice,
+} from "../../rpc";
+import { InvoiceDocument } from "../../templates/invoice-document";
+
+type BadgeVariant = "neutral" | "info" | "warning" | "success" | "danger" | "outline";
+
+/** The line being added, or with an id, the line being changed. */
+interface LineForm {
+  id: string;
+  description: string;
+  quantity: string;
+  rate: string;
+}
+
+interface PaymentForm {
+  open: boolean;
+  paidOn: string;
+  amount: string;
+  method: string;
+  note: string;
+  error: string;
+}
+
+/** What the page holds while a person works on the invoice. */
+interface InvoicePage {
+  invoice: InvoiceWithLines;
+
+  /** The button whose action is running. It shows a spinner at its own size. */
+  busy: "" | "send" | "delete" | "void" | "pay" | "line" | "details";
+
+  /** True once this page sent the invoice, so its link is shown. */
+  sent: boolean;
+  message: string;
+  messageKind: "notice" | "error";
+  line: LineForm;
+  lineError: string;
+  dueOn: string;
+  notes: string;
+  payment: PaymentForm;
+}
+
+const METHODS = PAYMENT_METHODS.map((method) => ({ value: method, label: paymentMethodName(method) }));
+
+function blankLine(): LineForm {
+  return { id: "", description: "", quantity: "1", rate: "" };
+}
+
+function pageOf(data: InvoiceData): InvoicePage {
+  return {
+    invoice: data.invoice,
+    busy: "",
+    sent: false,
+    message: "",
+    messageKind: "notice",
+    line: blankLine(),
+    lineError: "",
+    dueOn: data.invoice.dueOn ?? "",
+    notes: data.invoice.notes ?? "",
+    payment: {
+      open: false,
+      paidOn: data.today,
+      amount: "",
+      method: PaymentMethod.BankTransfer,
+      note: "",
+      error: "",
+    },
+  };
+}
+
+function stateOf(page: InvoicePage, data: InvoiceData): InvoiceState {
+  return invoiceState(page.invoice, data.today);
+}
+
+function isDraft(page: InvoicePage, data: InvoiceData): boolean {
+  return stateOf(page, data) === InvoiceState.Draft;
+}
+
+/* A sent invoice that still has a balance, late or not. */
+function isOwing(page: InvoicePage, data: InvoiceData): boolean {
+  const state = stateOf(page, data);
+
+  return state === InvoiceState.Open || state === InvoiceState.PartlyPaid || state === InvoiceState.Overdue;
+}
+
+function isVoid(page: InvoicePage, data: InvoiceData): boolean {
+  return stateOf(page, data) === InvoiceState.Void;
+}
+
+/* The link is shown for an invoice a client can open, when the app sends no
+   email of its own or once this page has sent the invoice. */
+function showsLink(page: InvoicePage, data: InvoiceData): boolean {
+  return data.url !== "" && !isDraft(page, data) && !isVoid(page, data) && (!data.emails || page.sent);
+}
+
+function badge(state: InvoiceState): BadgeVariant {
+  switch (state) {
+    case InvoiceState.Draft:
+      return "neutral";
+
+    case InvoiceState.Open:
+      return "info";
+
+    case InvoiceState.PartlyPaid:
+      return "warning";
+
+    case InvoiceState.Paid:
+      return "success";
+
+    case InvoiceState.Overdue:
+      return "danger";
+
+    default:
+      return "outline";
+  }
+}
+
+function numberOf(page: InvoicePage, data: InvoiceData): string {
+  return invoiceNumber(page.invoice.number, data.numberPrefix);
+}
+
+function money(cents: number, page: InvoicePage): string {
+  return formatMoney(cents, page.invoice.currency);
+}
+
+/* The words on the second row of the bar when it shows no link and nothing
+   was just done: what the state of the invoice means for the person. */
+function standing(page: InvoicePage, data: InvoiceData): string {
+  if (isDraft(page, data)) {
+    return "A draft. Send it to issue the invoice. Its lines cannot change after that.";
+  }
+
+  if (isVoid(page, data)) {
+    return "This invoice is void. It bills nothing.";
+  }
+
+  if (data.url === "") {
+    return "";
+  }
+
+  return "Send again gives the client the link to this invoice once more.";
+}
+
+function shownMessage(page: InvoicePage, data: InvoiceData): string {
+  if (page.message !== "") {
+    return page.message;
+  }
+
+  if (showsLink(page, data)) {
+    return "";
+  }
+
+  return standing(page, data);
+}
+
+function say(page: InvoicePage, message: string): void {
+  page.message = message;
+  page.messageKind = "notice";
+}
+
+function fail(page: InvoicePage, err: unknown): void {
+  page.message = (err as Error).message;
+  page.messageKind = "error";
+}
+
+/* The sentence shown after a send, by whether the app sent the link itself. */
+function sentWords(emailed: boolean, invoice: InvoiceWithLines): string {
+  if (!emailed) {
+    return "Sent. Copy the link and give it to the client.";
+  }
+
+  if (invoice.billToEmail === null) {
+    return "Sent to the client.";
+  }
+
+  return `Sent to ${invoice.billToEmail}.`;
+}
+
+function onSend(page: InvoicePage): void {
+  page.busy = "send";
+
+  try {
+    const result = sendInvoice(page.invoice.id);
+
+    page.invoice = result.invoice;
+    page.sent = true;
+    say(page, sentWords(result.emailed, result.invoice));
+  }
+  catch (err) {
+    fail(page, err);
+  }
+
+  page.busy = "";
+}
+
+function onDeleteDraft(page: InvoicePage, data: InvoiceData): void {
+  page.busy = "delete";
+
+  try {
+    deleteDraft(page.invoice.id);
+    redirect(data.path);
+  }
+  catch (err) {
+    fail(page, err);
+    page.busy = "";
+  }
+}
+
+function onVoid(page: InvoicePage): void {
+  page.busy = "void";
+
+  try {
+    page.invoice = voidSentInvoice(page.invoice.id);
+    say(page, "");
+  }
+  catch (err) {
+    fail(page, err);
+  }
+
+  page.busy = "";
+}
+
+async function onCopy(page: InvoicePage, url: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(url);
+    say(page, "Link copied.");
+  }
+  catch (err) {
+    fail(page, new Error("The browser did not allow the copy. Select the link and copy it."));
+  }
+}
+
+function onPrint(): void {
+  window.print();
+}
+
+/* Opens the payment form for the balance, dated today. */
+function startPayment(page: InvoicePage, data: InvoiceData): void {
+  page.payment.paidOn = data.today;
+  page.payment.amount = (page.invoice.balanceCents / 100).toFixed(2);
+  page.payment.method = PaymentMethod.BankTransfer;
+  page.payment.note = "";
+  page.payment.error = "";
+  page.payment.open = true;
+}
+
+function onPay(page: InvoicePage): void {
+  const amountCents = parseCents(page.payment.amount);
+
+  if (amountCents === null) {
+    page.payment.error = "Write the amount as a number, such as 1250.00.";
+
+    return;
+  }
+
+  page.busy = "pay";
+  page.payment.error = "";
+
+  try {
+    page.invoice = addPayment({
+      invoiceId: page.invoice.id,
+      amountCents,
+      paidOn: page.payment.paidOn,
+      method: page.payment.method as PaymentMethod,
+      note: page.payment.note,
+    });
+
+    say(page, `Recorded a payment of ${formatMoney(amountCents, page.invoice.currency)}.`);
+    page.payment.open = false;
+  }
+  catch (err) {
+    page.payment.error = (err as Error).message;
+  }
+
+  page.busy = "";
+}
+
+function editLine(page: InvoicePage, line: Line): void {
+  page.line.id = line.id;
+  page.line.description = line.description;
+  page.line.quantity = String(line.quantity);
+  page.line.rate = (line.unitPriceCents / 100).toFixed(2);
+  page.lineError = "";
+}
+
+function clearLine(page: InvoicePage): void {
+  Object.assign(page.line, blankLine());
+  page.lineError = "";
+}
+
+function lineSaveLabel(page: InvoicePage): string {
+  if (page.line.id !== "") {
+    return "Save line";
+  }
+
+  return "Add line";
+}
+
+function onSaveLine(page: InvoicePage): void {
+  const unitPriceCents = parseCents(page.line.rate);
+  const quantity = Number(page.line.quantity);
+
+  if (unitPriceCents === null || !Number.isFinite(quantity)) {
+    page.lineError = "Write the quantity and the rate as numbers, such as 7.5 and 150.00.";
+
+    return;
+  }
+
+  page.busy = "line";
+  page.lineError = "";
+
+  try {
+    page.invoice = saveLine(page.invoice.id, {
+      id: page.line.id === "" ? undefined : page.line.id,
+      description: page.line.description,
+      quantity,
+      unitPriceCents,
+    });
+
+    clearLine(page);
+  }
+  catch (err) {
+    page.lineError = (err as Error).message;
+  }
+
+  page.busy = "";
+}
+
+function onRemoveLine(page: InvoicePage, line: Line): void {
+  page.lineError = "";
+
+  try {
+    page.invoice = deleteLine(page.invoice.id, line.id);
+
+    if (page.line.id === line.id) {
+      clearLine(page);
+    }
+  }
+  catch (err) {
+    page.lineError = (err as Error).message;
+  }
+}
+
+function onSaveDetails(page: InvoicePage): void {
+  page.busy = "details";
+
+  try {
+    page.invoice = saveInvoiceDetails(page.invoice.id, { dueOn: page.dueOn, notes: page.notes });
+    say(page, "Saved the due day and the notes.");
+  }
+  catch (err) {
+    fail(page, err);
+  }
+
+  page.busy = "";
+}
+
+/**
+ * The whole content of the page of one invoice: a bar of buttons for what
+ * its state allows, the form that changes the lines of a draft, and the
+ * invoice as it prints. Each button shows the new state when the server
+ * answers, with no reload. data is what the page's load function returns.
+ */
+<Invoice (
+  data: InvoiceData,
+  private page: InvoicePage = pageOf(data),
+)>
+  <div class="accounting-invoices-invoice stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow"><a href={data.path}>Invoices</a></p>
+      <div class="cluster is-md">
+        <h1>Invoice {numberOf(page, data)}</h1>
+        <Badge variant={badge(stateOf(page, data))}>{invoiceStateName(page.invoice, data.today)}</Badge>
+      </div>
+      <p class="lede">
+        <a href={`${data.clientPath}/${page.invoice.clientId}`}>{page.invoice.billToName}</a>,
+        {money(page.invoice.balanceCents, page)} due of {money(page.invoice.totalCents, page)}
+      </p>
+    </header>
+
+    <section class="accounting-invoices-bar" aria-label="Actions for this invoice">
+      <div class="accounting-invoices-bar-actions">
+        <Button
+          e:if={isDraft(page, data)}
+          variant="primary"
+          loading={page.busy === "send"}
+          onclick={() => onSend(page)}
+        >
+          Send
+        </Button>
+
+        <AlertDialog
+          e:if={isDraft(page, data)}
+          title="Delete this draft?"
+          description="The draft and its lines are deleted. An invoice that was sent is never deleted."
+        >
+          <Button slot="trigger" variant="outline" loading={page.busy === "delete"}>Delete draft</Button>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep the draft</AlertDialogCancel>
+            <AlertDialogAction variant="danger" onclick={() => onDeleteDraft(page, data)}>Delete draft</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialog>
+
+        <Button
+          e:if={isOwing(page, data)}
+          variant="primary"
+          class="accounting-invoices-bar-pay"
+          onclick={() => startPayment(page, data)}
+        >
+          Record payment
+        </Button>
+
+        <Button e:if={isOwing(page, data)} loading={page.busy === "send"} onclick={() => onSend(page)}>
+          Send again
+        </Button>
+
+        <Button
+          e:if={isOwing(page, data) && page.invoice.payments.length > 0}
+          disabled
+          focusableWhenDisabled
+          title="This invoice has payments, so it cannot be made void."
+        >
+          Void
+        </Button>
+
+        <AlertDialog
+          e:if={isOwing(page, data) && page.invoice.payments.length === 0}
+          title="Make this invoice void?"
+          description="A void invoice bills nothing and cannot be sent again. It keeps its number and stays in the list."
+        >
+          <Button slot="trigger" loading={page.busy === "void"}>Void</Button>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep the invoice</AlertDialogCancel>
+            <AlertDialogAction variant="danger" onclick={() => onVoid(page)}>Make void</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialog>
+
+        <Button e:if={!isDraft(page, data)} onclick={() => onPrint()}>Print</Button>
+      </div>
+
+      <div class="accounting-invoices-bar-link">
+        <Input
+          e:if={showsLink(page, data)}
+          name="link"
+          value={data.url}
+          readonly
+          aria-label="The link a client opens to see this invoice"
+        />
+        <Button e:if={showsLink(page, data)} onclick={() => onCopy(page, data.url)}>Copy link</Button>
+        <p class="accounting-invoices-bar-message" role="status" data-kind={page.messageKind}>
+          {shownMessage(page, data)}
+        </p>
+      </div>
+    </section>
+
+    <Card e:if={isDraft(page, data)} class="accounting-invoices-editor" title="Lines">
+      <CardContent>
+        <div class="stack is-lg">
+          <Table e:if={page.invoice.lines.length > 0} label="The lines of this draft">
+            <table>
+              <thead>
+                <tr>
+                  <TableHead>Description</TableHead>
+                  <TableHead align="end">Quantity</TableHead>
+                  <TableHead align="end">Rate</TableHead>
+                  <TableHead align="end">Amount</TableHead>
+                  <TableHead align="end">
+                    <span class="sr-only">Change or remove</span>
+                  </TableHead>
+                </tr>
+              </thead>
+              <tbody>
+                <tr e:for={line of page.invoice.lines}>
+                  <TableCell wrap>{line.description}</TableCell>
+                  <TableCell align="end">{formatQuantity(line.quantity)}</TableCell>
+                  <TableCell align="end">{money(line.unitPriceCents, page)}</TableCell>
+                  <TableCell align="end">{money(line.amountCents, page)}</TableCell>
+                  <TableCell align="end">
+                    <Button variant="ghost" size="sm" onclick={() => editLine(page, line)}>Change</Button>
+                    <Button variant="ghost" size="sm" onclick={() => onRemoveLine(page, line)}>Remove</Button>
+                  </TableCell>
+                </tr>
+              </tbody>
+            </table>
+          </Table>
+
+          <form class="accounting-invoices-editor-form" onsubmit={() => onSaveLine(page)}>
+            <Field label="Description" class="is-grow" reserveError={false}>
+              <Input name="description" value={page.line.description} placeholder="Design review" required />
+            </Field>
+
+            <Field label="Hours or units" class="is-number" reserveError={false}>
+              <Input name="quantity" value={page.line.quantity} inputmode="decimal" required />
+            </Field>
+
+            <Field label="Rate" class="is-number" reserveError={false}>
+              <Input name="rate" value={page.line.rate} placeholder="150.00" inputmode="decimal" required />
+            </Field>
+
+            <div class="cluster is-sm">
+              <Button type="submit" variant="primary" loading={page.busy === "line"}>{lineSaveLabel(page)}</Button>
+              <Button e:if={page.line.id !== ""} onclick={() => clearLine(page)}>Cancel</Button>
+            </div>
+          </form>
+
+          <p e:if={page.lineError !== ""} class="accounting-invoices-editor-error" role="alert">{page.lineError}</p>
+
+          <form class="accounting-invoices-editor-form" onsubmit={() => onSaveDetails(page)}>
+            <Field
+              label="Due"
+              class="is-number"
+              description="Empty uses the usual terms."
+              reserveError={false}
+            >
+              <Input name="dueOn" type="date" value={page.dueOn} />
+            </Field>
+
+            <Field
+              label="Notes"
+              class="is-grow"
+              description="Printed at the foot of the invoice, such as how to pay."
+              reserveError={false}
+            >
+              <Textarea name="notes" value={page.notes} rows={2} />
+            </Field>
+
+            <Button type="submit" loading={page.busy === "details"}>Save details</Button>
+          </form>
+        </div>
+      </CardContent>
+    </Card>
+
+    <InvoiceDocument
+      invoice={page.invoice}
+      business={data.business}
+      numberPrefix={data.numberPrefix}
+      today={data.today}
+    />
+
+    <Dialog
+      open={page.payment.open}
+      title="Record a payment"
+      description={`${numberOf(page, data)} has a balance of ${money(page.invoice.balanceCents, page)}.`}
+      size="sm"
+      triggers=".accounting-invoices-bar-pay"
+    >
+      <form class="stack is-lg" onsubmit={() => onPay(page)}>
+        <div class="accounting-invoices-pay-fields">
+          <Field label="Day received">
+            <Input name="paidOn" type="date" value={page.payment.paidOn} required />
+          </Field>
+
+          <Field label="Amount">
+            <Input name="amount" value={page.payment.amount} inputmode="decimal" required />
+          </Field>
+
+          <Field label="Method">
+            <NativeSelect name="method" value={page.payment.method} options={METHODS} />
+          </Field>
+
+          <Field label="Note" description="A check number or a bank reference.">
+            <Input name="note" value={page.payment.note} />
+          </Field>
+        </div>
+
+        <p e:if={page.payment.error !== ""} class="accounting-invoices-editor-error" role="alert">
+          {page.payment.error}
+        </p>
+
+        <DialogFooter>
+          <DialogClose><Button variant="outline">Cancel</Button></DialogClose>
+          <Button type="submit" variant="primary" loading={page.busy === "pay"}>Record payment</Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+  </div>
+</Invoice>

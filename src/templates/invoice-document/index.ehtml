@@ -1,0 +1,155 @@
+import "./style.css";
+import {
+  Business,
+  InvoiceState,
+  InvoiceWithLines,
+  Line,
+  Payment,
+  addressLines,
+  billToOf,
+  formatDay,
+  formatMoney,
+  formatQuantity,
+  invoiceNumber,
+  invoiceState,
+  invoiceStateName,
+  paymentMethodName,
+} from "../../models";
+
+/* The currency the amounts are written in: the one passed, or the invoice's. */
+function money(cents: number, invoice: InvoiceWithLines, currency: string): string {
+  return formatMoney(cents, currency === "" ? invoice.currency : currency);
+}
+
+/* A day of the invoice, or the words for a day it does not have yet. */
+function dayOrNone(day: string | null, none: string): string {
+  if (day === null) {
+    return none;
+  }
+
+  return formatDay(day);
+}
+
+/* The words stamped on the invoice: Draft, Void, Paid with its day, or how
+   late it is. An invoice that is sent and not late has no stamp. */
+function mark(invoice: InvoiceWithLines, today: string): string {
+  const state = invoiceState(invoice, today);
+
+  if (state === InvoiceState.Open || state === InvoiceState.PartlyPaid) {
+    return "";
+  }
+
+  if (state === InvoiceState.Paid && invoice.paidOn !== null) {
+    return `Paid on ${formatDay(invoice.paidOn)}`;
+  }
+
+  return invoiceStateName(invoice, today);
+}
+
+/* The quantity and the rate of a line on one line, for a narrow sheet. */
+function detail(line: Line, invoice: InvoiceWithLines, currency: string): string {
+  return `${formatQuantity(line.quantity)} × ${money(line.unitPriceCents, invoice, currency)}`;
+}
+
+function paymentLabel(payment: Payment): string {
+  return `Payment, ${formatDay(payment.paidOn)}, ${paymentMethodName(payment.method).toLowerCase()}`;
+}
+
+/**
+ * One invoice as a sheet of paper: the business at the top left, the word
+ * Invoice with the number, the issue day and the due day at the top right,
+ * who it bills, its lines, the subtotal, each payment received, the balance
+ * due, a stamp for its state and its notes. It prints on one page with
+ * nothing of the app around it. `today` is the day its state is worked out
+ * for. With no `currency` the amounts are written in the invoice's own.
+ */
+<InvoiceDocument (
+  invoice: InvoiceWithLines,
+  business: Business,
+  today: string,
+  numberPrefix: string = "INV-",
+  currency: string = "",
+)>
+  <article class="accounting-invoices-document" data-state={invoiceState(invoice, today)}>
+    <div class="accounting-invoices-document-sheet">
+      <header class="accounting-invoices-document-head">
+        <div class="accounting-invoices-document-from">
+          <p class="accounting-invoices-document-business">{business.name}</p>
+          <p e:for={line of business.lines}>{line}</p>
+          <p e:if={business.email}>{business.email}</p>
+          <p e:if={business.phone}>{business.phone}</p>
+        </div>
+
+        <div class="accounting-invoices-document-title">
+          <h2>Invoice</h2>
+          <p class="accounting-invoices-document-number">{invoiceNumber(invoice.number, numberPrefix)}</p>
+
+          <dl class="accounting-invoices-document-days">
+            <dt>Issued</dt>
+            <dd>{dayOrNone(invoice.issuedOn, "Not issued")}</dd>
+            <dt>Due</dt>
+            <dd>{dayOrNone(invoice.dueOn, "On receipt")}</dd>
+          </dl>
+
+          <p
+            e:if={mark(invoice, today) !== ""}
+            class="accounting-invoices-document-mark"
+            data-state={invoiceState(invoice, today)}
+          >
+            {mark(invoice, today)}
+          </p>
+        </div>
+      </header>
+
+      <section class="accounting-invoices-document-to">
+        <h3 class="accounting-invoices-document-label">Bill to</h3>
+        <p class="accounting-invoices-document-client">{invoice.billToName}</p>
+        <p e:for={line of addressLines(billToOf(invoice))}>{line}</p>
+        <p e:if={invoice.billToEmail !== null}>{invoice.billToEmail}</p>
+      </section>
+
+      <table class="accounting-invoices-document-lines">
+        <thead>
+          <tr>
+            <th scope="col">Description</th>
+            <th scope="col" class="is-number is-wide">Quantity</th>
+            <th scope="col" class="is-number is-wide">Rate</th>
+            <th scope="col" class="is-number">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr e:for={line of invoice.lines}>
+            <td class="accounting-invoices-document-description">
+              {line.description}
+              <span class="accounting-invoices-document-detail">{detail(line, invoice, currency)}</span>
+            </td>
+            <td class="is-number is-wide">{formatQuantity(line.quantity)}</td>
+            <td class="is-number is-wide">{money(line.unitPriceCents, invoice, currency)}</td>
+            <td class="is-number">{money(line.amountCents, invoice, currency)}</td>
+          </tr>
+          <tr e:if={invoice.lines.length === 0}>
+            <td class="accounting-invoices-document-empty" colspan="4">This invoice has no lines yet.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <dl class="accounting-invoices-document-totals">
+        <dt>Subtotal</dt>
+        <dd>{money(invoice.totalCents, invoice, currency)}</dd>
+
+        <div e:for={payment of invoice.payments} class="contents">
+          <dt>{paymentLabel(payment)}</dt>
+          <dd>{money(-payment.amountCents, invoice, currency)}</dd>
+        </div>
+
+        <dt class="is-balance">Balance due</dt>
+        <dd class="is-balance">{money(invoice.balanceCents, invoice, currency)}</dd>
+      </dl>
+
+      <section e:if={invoice.notes !== null} class="accounting-invoices-document-notes">
+        <h3 class="accounting-invoices-document-label">Notes</h3>
+        <p>{invoice.notes}</p>
+      </section>
+    </div>
+  </article>
+</InvoiceDocument>

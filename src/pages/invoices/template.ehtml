@@ -1,0 +1,313 @@
+import "./style.css";
+import type { AgingFilter, InvoicesData, InvoicesFilter, StateFilter } from "./index";
+import { Badge, BadgeLink } from "@elements/ui/badge";
+import { ButtonLink } from "@elements/ui/button";
+import { Empty, EmptyContent } from "@elements/ui/empty";
+import { Icon } from "@elements/ui/icon";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import {
+  AGING_BUCKETS,
+  Aging,
+  AgingBucket,
+  Invoice,
+  InvoiceState,
+  agingBucketName,
+  formatDay,
+  formatMoney,
+  formatMonth,
+  invoiceNumber,
+  invoiceState,
+  invoiceStateName,
+} from "../../models";
+
+type BadgeVariant = "neutral" | "info" | "warning" | "success" | "danger" | "outline";
+
+interface Figure {
+  aging: AgingFilter;
+  label: string;
+  cents: number;
+  late: boolean;
+}
+
+interface Tab {
+  state: StateFilter;
+  label: string;
+}
+
+interface Chip {
+  label: string;
+  href: string;
+}
+
+const TABS: Tab[] = [
+  { state: "", label: "All" },
+  { state: "draft", label: "Draft" },
+  { state: "open", label: "Open" },
+  { state: "overdue", label: "Overdue" },
+  { state: "paid", label: "Paid" },
+  { state: "void", label: "Void" },
+];
+
+const FILTERS: (keyof InvoicesFilter)[] = ["state", "aging", "month", "client"];
+
+/* The address of the list with a filter changed. An empty filter is left
+   out of the address. */
+function listUrl(path: string, filter: InvoicesFilter, change: Partial<InvoicesFilter>): string {
+  const next: InvoicesFilter = { ...filter, ...change };
+  const parts: string[] = [];
+
+  for (const name of FILTERS) {
+    if (next[name] !== "") {
+      parts.push(`${name}=${encodeURIComponent(next[name])}`);
+    }
+  }
+
+  if (parts.length === 0) {
+    return path;
+  }
+
+  return `${path}?${parts.join("&")}`;
+}
+
+function bucketCents(aging: Aging, bucket: AgingBucket): number {
+  return aging[`${bucket}Cents`];
+}
+
+/* The four aging figures and the total. Each links to the invoices it counts. */
+function figures(aging: Aging): Figure[] {
+  const buckets = AGING_BUCKETS.map((bucket) => {
+    const cents = bucketCents(aging, bucket);
+
+    return {
+      aging: bucket,
+      label: agingBucketName(bucket),
+      cents,
+      late: bucket !== AgingBucket.Current && cents > 0,
+    };
+  });
+
+  return [...buckets, { aging: "all", label: "Total outstanding", cents: aging.totalCents, late: false }];
+}
+
+/* An aging figure counts sent invoices only, so choosing one leaves the tabs on All. */
+function figureUrl(data: InvoicesData, figure: Figure): string {
+  return listUrl(data.path, data.filter, { aging: figure.aging, state: "" });
+}
+
+function tabUrl(data: InvoicesData, tab: Tab): string {
+  return listUrl(data.path, data.filter, { state: tab.state, aging: "" });
+}
+
+function current(active: boolean): "true" | undefined {
+  if (active) {
+    return "true";
+  }
+
+  return undefined;
+}
+
+function agingLabel(aging: AgingFilter): string {
+  if (aging === "all") {
+    return "Outstanding";
+  }
+
+  return agingBucketName(aging as AgingBucket);
+}
+
+/* The filters that are set, other than the tab, each with the address that
+   removes it. */
+function chips(data: InvoicesData): Chip[] {
+  const set: Chip[] = [];
+
+  if (data.filter.aging !== "") {
+    set.push({ label: agingLabel(data.filter.aging), href: listUrl(data.path, data.filter, { aging: "" }) });
+  }
+
+  if (data.filter.month !== "") {
+    set.push({
+      label: `Issued in ${formatMonth(data.filter.month)}`,
+      href: listUrl(data.path, data.filter, { month: "" }),
+    });
+  }
+
+  if (data.filter.client !== "") {
+    set.push({
+      label: data.clientName === "" ? "One client" : data.clientName,
+      href: listUrl(data.path, data.filter, { client: "" }),
+    });
+  }
+
+  return set;
+}
+
+function filtered(data: InvoicesData): boolean {
+  return FILTERS.some((name) => data.filter[name] !== "");
+}
+
+function badge(invoice: Invoice, today: string): BadgeVariant {
+  switch (invoiceState(invoice, today)) {
+    case InvoiceState.Draft:
+      return "neutral";
+
+    case InvoiceState.Open:
+      return "info";
+
+    case InvoiceState.PartlyPaid:
+      return "warning";
+
+    case InvoiceState.Paid:
+      return "success";
+
+    case InvoiceState.Overdue:
+      return "danger";
+
+    default:
+      return "outline";
+  }
+}
+
+function dayOrDash(day: string | null): string {
+  if (day === null) {
+    return "";
+  }
+
+  return formatDay(day);
+}
+
+function sum(invoices: Invoice[], pick: (invoice: Invoice) => number): number {
+  return invoices.reduce((total, invoice) => total + pick(invoice), 0);
+}
+
+function count(invoices: Invoice[]): string {
+  if (invoices.length === 1) {
+    return "1 invoice";
+  }
+
+  return `${invoices.length} invoices`;
+}
+
+/**
+ * The whole content of the invoices page: what clients owe by how late it
+ * is, tabs for each state, the filters that are set, and the table of
+ * invoices with a row of totals. data is what the page's load function
+ * returns.
+ */
+<Invoices (
+  data: InvoicesData,
+)>
+  <div class="accounting-invoices-list stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Accounting</p>
+      <h1>Invoices</h1>
+      <p class="lede">What clients owe, and every invoice sent to them.</p>
+    </header>
+
+    <nav class="accounting-invoices-aging" aria-label="What clients owe, by how late it is">
+      <a
+        e:for={figure of figures(data.aging)}
+        class="accounting-invoices-aging-figure"
+        href={figureUrl(data, figure)}
+        aria-current={current(data.filter.aging === figure.aging)}
+        data-late={String(figure.late)}
+      >
+        <span class="accounting-invoices-aging-label">{figure.label}</span>
+        <span class="accounting-invoices-aging-amount">{formatMoney(figure.cents, data.currency)}</span>
+      </a>
+    </nav>
+
+    <div class="stack is-md">
+      <nav class="accounting-invoices-tabs tab-list" aria-label="Invoices by state">
+        <a
+          e:for={tab of TABS}
+          class={["tab", data.filter.state === tab.state && "is-active"]}
+          href={tabUrl(data, tab)}
+          aria-current={current(data.filter.state === tab.state)}
+        >
+          {tab.label}
+        </a>
+      </nav>
+
+      <div class="accounting-invoices-filters cluster is-sm">
+        <BadgeLink
+          e:for={chip of chips(data)}
+          href={chip.href}
+          variant="neutral"
+          icon="inline-end"
+          aria-label={`Remove the filter ${chip.label}`}
+        >
+          {chip.label} <Icon name="x" />
+        </BadgeLink>
+        <span e:if={chips(data).length === 0} class="accounting-invoices-filters-none">{count(data.invoices)}</span>
+      </div>
+
+      <Empty
+        e:if={data.invoices.length === 0 && filtered(data)}
+        variant="outline"
+        class="flex-none"
+        title="No invoices match."
+        description="Remove a filter, or look at every invoice."
+      >
+        <Icon slot="icon" name="file-text" />
+        <EmptyContent>
+          <ButtonLink href={data.path}>Show every invoice</ButtonLink>
+        </EmptyContent>
+      </Empty>
+
+      <Empty
+        e:elseif={data.invoices.length === 0}
+        variant="outline"
+        class="flex-none"
+        title="No invoices yet."
+        description="An invoice is listed here when one is made for a client. A draft can be changed until it is sent."
+      >
+        <Icon slot="icon" name="file-text" />
+      </Empty>
+
+      <Table e:else label="Invoices">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Number</TableHead>
+              <TableHead>Client</TableHead>
+              <TableHead>Issued</TableHead>
+              <TableHead>Due</TableHead>
+              <TableHead>State</TableHead>
+              <TableHead align="end">Total</TableHead>
+              <TableHead align="end">Balance</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={invoice of data.invoices}>
+              <TableCell class="accounting-invoices-number">
+                <a class="link-action" href={`${data.path}/${invoice.id}`}>
+                  {invoiceNumber(invoice.number, data.numberPrefix)}
+                </a>
+              </TableCell>
+              <TableCell>
+                <a href={`${data.clientPath}/${invoice.clientId}`}>{invoice.billToName}</a>
+              </TableCell>
+              <TableCell>{dayOrDash(invoice.issuedOn)}</TableCell>
+              <TableCell>{dayOrDash(invoice.dueOn)}</TableCell>
+              <TableCell>
+                <Badge variant={badge(invoice, data.today)}>{invoiceStateName(invoice, data.today)}</Badge>
+              </TableCell>
+              <TableCell align="end">{formatMoney(invoice.totalCents, invoice.currency)}</TableCell>
+              <TableCell align="end">{formatMoney(invoice.balanceCents, invoice.currency)}</TableCell>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <TableHead scope="row" colspan={5}>{count(data.invoices)}</TableHead>
+              <TableCell align="end">
+                {formatMoney(sum(data.invoices, (invoice) => invoice.totalCents), data.currency)}
+              </TableCell>
+              <TableCell align="end">
+                {formatMoney(sum(data.invoices, (invoice) => invoice.balanceCents), data.currency)}
+              </TableCell>
+            </tr>
+          </tfoot>
+        </table>
+      </Table>
+    </div>
+  </div>
+</Invoices>

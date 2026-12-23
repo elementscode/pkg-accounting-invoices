@@ -1,0 +1,44 @@
+import { NotFoundError, Request, Response } from "@elements/app";
+import { accountingInvoicesOptions } from "../../configure";
+import { Business, InvoiceStatus, InvoiceWithLines, invoiceNumber, todayOn } from "../../models";
+import { findInvoiceByToken } from "../../tokens";
+
+/**
+ * What the public page of one invoice shows. title is the page's title, for
+ * the app's <title>.
+ */
+export interface PayData {
+  title: string;
+  numberPrefix: string;
+  today: string;
+  business: Business;
+  invoice: InvoiceWithLines;
+}
+
+/**
+ * Loads the public page of the invoice whose token is `req.params.token`.
+ * An app routes it at `<payPath>/:token`, outside its sign-in. This is the
+ * one load function that does not call the authorize hook: a client is not
+ * signed in, and the signed token is the permission. It throws a
+ * NotFoundError for a token `invoiceToken` did not make, and for a draft,
+ * which no client has been sent. It has a route's signature, so an app's
+ * route passes its own req and res.
+ *
+ * @server
+ */
+export default function load(req: Request, res: Response): PayData {
+  const options = accountingInvoicesOptions();
+  const invoice = findInvoiceByToken(String(req.params?.token ?? ""));
+
+  if (invoice === null || invoice.status === InvoiceStatus.Draft) {
+    throw new NotFoundError("No invoice has that link.");
+  }
+
+  return {
+    title: `Invoice ${invoiceNumber(invoice.number, options.numberPrefix)} from ${options.business.name}`,
+    numberPrefix: options.numberPrefix,
+    today: todayOn(),
+    business: options.business,
+    invoice,
+  };
+}

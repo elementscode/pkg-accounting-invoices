@@ -1,0 +1,68 @@
+import "./style.css";
+import type { PayData } from "./index";
+import { Button } from "@elements/ui/button";
+import {
+  InvoiceState,
+  formatDay,
+  formatMoney,
+  invoiceNumber,
+  invoiceState,
+  invoiceStateName,
+} from "../../models";
+import { InvoiceDocument } from "../../templates/invoice-document";
+
+/* The sentence under the heading: what is due and when, or that nothing is. */
+function status(data: PayData): string {
+  const invoice = data.invoice;
+  const state = invoiceState(invoice, data.today);
+
+  if (state === InvoiceState.Void) {
+    return "This invoice was voided. Nothing is due.";
+  }
+
+  if (state === InvoiceState.Paid) {
+    return "Paid, thank you.";
+  }
+
+  const balance = formatMoney(invoice.balanceCents, invoice.currency);
+
+  if (invoice.dueOn === null) {
+    return `${balance} is due.`;
+  }
+
+  if (state === InvoiceState.Overdue) {
+    return `${balance} was due on ${formatDay(invoice.dueOn)}. ${invoiceStateName(invoice, data.today)}.`;
+  }
+
+  return `${balance} is due on ${formatDay(invoice.dueOn)}.`;
+}
+
+function onPrint(): void {
+  window.print();
+}
+
+/**
+ * The whole content of the public page of one invoice, for a client who is
+ * not signed in: which invoice it is and who sent it, what is due, a Print
+ * button and the invoice. data is what the page's load function returns.
+ */
+<Pay (
+  data: PayData,
+)>
+  <div class="accounting-invoices-pay stack is-xl">
+    <header class="accounting-invoices-pay-head">
+      <div class="stack is-xs">
+        <h1>Invoice {invoiceNumber(data.invoice.number, data.numberPrefix)} from {data.business.name}</h1>
+        <p class="accounting-invoices-pay-status">{status(data)}</p>
+      </div>
+      <Button onclick={() => onPrint()}>Print</Button>
+    </header>
+
+    <InvoiceDocument
+      invoice={data.invoice}
+      business={data.business}
+      numberPrefix={data.numberPrefix}
+      today={data.today}
+    />
+  </div>
+</Pay>

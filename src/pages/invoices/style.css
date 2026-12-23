@@ -1,0 +1,76 @@
+@layer templates {
+  /* What clients owe by how late it is: four figures and their total, each a
+     link that narrows the list. */
+  .accounting-invoices-aging {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: var(--space-3);
+  }
+
+  .accounting-invoices-aging-figure {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-4);
+    color: var(--ink);
+    text-decoration: none;
+    background: var(--bg-elevated);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+  }
+
+  .accounting-invoices-aging-figure:hover {
+    border-color: var(--rule-strong);
+  }
+
+  .accounting-invoices-aging-figure[aria-current="true"] {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .accounting-invoices-aging-label {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .accounting-invoices-aging-amount {
+    font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A late bucket with money in it. */
+  .accounting-invoices-aging-figure[data-late="true"] .accounting-invoices-aging-amount {
+    color: var(--danger-ink);
+  }
+
+  /* The tabs are links, and on a phone they scroll inside their own row. */
+  .accounting-invoices-tabs {
+    overflow-x: auto;
+  }
+
+  .accounting-invoices-tabs .tab {
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  /* The row of filters keeps its height with no filter set, so the table
+     does not move when one is removed. */
+  .accounting-invoices-filters {
+    min-height: var(--space-8);
+  }
+
+  .accounting-invoices-filters-none {
+    color: var(--ink-dim);
+    font-size: var(--text-sm);
+  }
+
+  .accounting-invoices-number {
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--weight-medium);
+  }
+
+  .accounting-invoices-quiet {
+    color: var(--ink-dim);
+  }
+}

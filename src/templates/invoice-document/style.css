@@ -1,0 +1,311 @@
+@layer templates {
+  /* The frame measures its own width, so the sheet lays out for the space it
+     is given and not for the width of the window. */
+  .accounting-invoices-document {
+    container-type: inline-size;
+    width: 100%;
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+
+  /* The sheet of paper: white in light mode, a raised surface in dark mode. */
+  .accounting-invoices-document-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: var(--space-10);
+    color: var(--ink);
+    background: var(--bg-elevated);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+  }
+
+  .accounting-invoices-document-sheet p,
+  .accounting-invoices-document-sheet h2,
+  .accounting-invoices-document-sheet h3,
+  .accounting-invoices-document-sheet dl,
+  .accounting-invoices-document-sheet dd {
+    margin: 0;
+  }
+
+  /* The sender on the left, and the word Invoice with its number on the right. */
+  .accounting-invoices-document-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-6) var(--space-8);
+  }
+
+  .accounting-invoices-document-from,
+  .accounting-invoices-document-to {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .accounting-invoices-document-business {
+    color: var(--ink);
+    font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
+  }
+
+  .accounting-invoices-document-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-2);
+    text-align: end;
+  }
+
+  .accounting-invoices-document-title h2 {
+    font-size: var(--text-2xl);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+
+  .accounting-invoices-document-number {
+    color: var(--ink-soft);
+    font-size: var(--text-md);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The issue day and the due day, each label beside its day. */
+  .accounting-invoices-document-days {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: var(--space-1) var(--space-4);
+    font-size: var(--text-sm);
+  }
+
+  .accounting-invoices-document-days dt {
+    color: var(--ink-dim);
+  }
+
+  .accounting-invoices-document-days dd {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The state of the invoice, drawn like a rubber stamp. */
+  .accounting-invoices-document-mark {
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border: 2px solid currentColor;
+    border-radius: var(--radius-sm);
+  }
+
+  .accounting-invoices-document-mark[data-state="paid"] {
+    color: var(--success-ink);
+  }
+
+  .accounting-invoices-document-mark[data-state="overdue"],
+  .accounting-invoices-document-mark[data-state="void"] {
+    color: var(--danger-ink);
+  }
+
+  .accounting-invoices-document-mark[data-state="draft"] {
+    color: var(--ink-dim);
+  }
+
+  .accounting-invoices-document-label {
+    color: var(--ink-dim);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .accounting-invoices-document-client {
+    color: var(--ink);
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+  }
+
+  .accounting-invoices-document-lines {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+
+  .accounting-invoices-document-lines th {
+    padding: 0 0 var(--space-2);
+    color: var(--ink-dim);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.06em;
+    text-align: start;
+    text-transform: uppercase;
+    background: none;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+
+  .accounting-invoices-document-lines td {
+    padding: var(--space-3) 0;
+    vertical-align: top;
+    background: none;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .accounting-invoices-document-lines th + th,
+  .accounting-invoices-document-lines td + td {
+    padding-inline-start: var(--space-5);
+  }
+
+  .accounting-invoices-document-lines .is-number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .accounting-invoices-document-description {
+    overflow-wrap: anywhere;
+  }
+
+  /* The quantity and the rate under a description. A narrow sheet shows it
+     in place of the two columns. */
+  .accounting-invoices-document-detail {
+    display: none;
+    color: var(--ink-dim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .accounting-invoices-document-empty {
+    color: var(--ink-dim);
+  }
+
+  /* The subtotal, the payments and the balance, at the right edge. */
+  .accounting-invoices-document-totals {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-2) var(--space-8);
+    width: min(100%, 22rem);
+    margin-inline-start: auto;
+    font-size: var(--text-sm);
+    break-inside: avoid;
+  }
+
+  .accounting-invoices-document-totals dt {
+    color: var(--ink-soft);
+  }
+
+  .accounting-invoices-document-totals dd {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .accounting-invoices-document-totals .is-balance {
+    padding-top: var(--space-3);
+    color: var(--ink);
+    font-size: var(--text-lg);
+    font-weight: var(--weight-bold);
+    border-top: 2px solid var(--ink);
+  }
+
+  .accounting-invoices-document-notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-top: var(--space-5);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    white-space: pre-line;
+    border-top: 1px solid var(--rule);
+    break-inside: avoid;
+  }
+
+  /* A narrow sheet, such as a phone: less padding, the title under the
+     sender and at the start edge, and the quantity and rate under each
+     description, so no line needs sideways scrolling. */
+  @container (max-width: 34rem) {
+    .accounting-invoices-document-sheet {
+      gap: var(--space-6);
+      padding: var(--space-5);
+    }
+
+    .accounting-invoices-document-title {
+      align-items: flex-start;
+      text-align: start;
+    }
+
+    .accounting-invoices-document-lines .is-wide {
+      display: none;
+    }
+
+    .accounting-invoices-document-detail {
+      display: block;
+    }
+  }
+
+  /* On paper only the sheet prints, on one page, black on white. Every
+     element that is not the invoice, not inside it and not around it is
+     removed: an app's sidebar, its header, the buttons above the invoice.
+     Every element around the invoice becomes a plain block with no size,
+     padding or scrolling of its own, so the sheet starts at the top of the
+     page whatever layout the app puts it in. */
+  @media print {
+    @page {
+      margin: 16mm;
+    }
+
+    html:has(.accounting-invoices-document),
+    html:has(.accounting-invoices-document) body {
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      background: #fff !important;
+    }
+
+    body :not(.accounting-invoices-document, .accounting-invoices-document *, :has(.accounting-invoices-document)) {
+      display: none !important;
+    }
+
+    body :has(.accounting-invoices-document) {
+      display: block !important;
+      position: static !important;
+      width: auto !important;
+      max-width: none !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: visible !important;
+      background: none !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      transform: none !important;
+    }
+
+    .accounting-invoices-document {
+      max-width: none;
+      color-scheme: light;
+
+      --ink: #000;
+      --ink-soft: #222;
+      --ink-dim: #444;
+      --rule: #bbb;
+      --rule-strong: #666;
+      --success-ink: #000;
+      --danger-ink: #000;
+    }
+
+    .accounting-invoices-document-sheet {
+      padding: 0;
+      color: #000;
+      background: #fff;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .accounting-invoices-document-lines tr {
+      break-inside: avoid;
+    }
+  }
+}
