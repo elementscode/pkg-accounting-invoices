@@ -1,10 +1,11 @@
 import { ForbiddenError, NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
-import { configure } from "./configure";
-import { SECRET } from "./fixtures";
-import { AccountingInvoicesAction, PaymentMethod } from "./models";
+import { configure, settle } from "./configure";
+import { LINES, SECRET, draft, sent, setUp } from "./fixtures";
+import { AccountingInvoicesAction, InvoiceWithLines, PaymentMethod } from "./models";
 import invoiceLoad from "./pages/invoice";
 import invoicesLoad from "./pages/invoices";
 import payLoad from "./pages/pay";
+import { findInvoice } from "./services";
 import {
   addPayment,
   deleteDraft,
@@ -77,12 +78,13 @@ function refuse(refused: AccountingInvoicesAction): void {
    that action, and no function of another action. A function that is
    allowed goes on to look for the invoice, which does not exist, so it
    throws a NotFoundError and never a ForbiddenError. The invoices list is
-   the one that returns. */
+   the one that returns. A call made through this table is not awaited by
+   the build, so each one is passed through settle(). */
 function refusesOnly(refused: AccountingInvoicesAction): void {
   refuse(refused);
 
   for (const [name, call] of Object.entries(GUARDED[refused])) {
-    const err = throws(call);
+    const err = throws(() => settle(call()));
 
     assert(err instanceof ForbiddenError, `${name} threw ${err}`);
     equal(err.message, `refused ${AccountingInvoicesAction[refused]}`);
@@ -95,16 +97,60 @@ function refusesOnly(refused: AccountingInvoicesAction): void {
 
     for (const [name, call] of Object.entries(GUARDED[action])) {
       if (name === "invoices load") {
-        call();
+        settle(call());
 
         continue;
       }
 
-      const err = throws(call);
+      const err = throws(() => settle(call()));
 
       assert(err instanceof NotFoundError, `${name} was allowed, and then threw ${err}`);
     }
   }
+}
+
+/* The functions of each action, aimed at a real draft and a real sent
+   invoice, so a function that was wrongly allowed would write a row. */
+function aimed(made: InvoiceWithLines, issued: InvoiceWithLines): Record<AccountingInvoicesAction, (() => unknown)[]> {
+  return {
+    [AccountingInvoicesAction.Read]: [
+      () => invoicesLoad(REQUEST, RESPONSE),
+      () => invoiceLoad({ params: { id: made.id }, query: {} } as unknown as Request, RESPONSE),
+    ],
+
+    [AccountingInvoicesAction.Manage]: [
+      () => saveLine(made.id, LINE),
+      () => saveLine(made.id, { ...LINE, id: made.lines[0].id }),
+      () => deleteLine(made.id, made.lines[0].id),
+      () => saveInvoiceDetails(made.id, { notes: "Net 30." }),
+      () => deleteDraft(made.id),
+    ],
+
+    [AccountingInvoicesAction.Send]: [
+      () => sendInvoice(made.id),
+      () => sendInvoice(issued.id),
+    ],
+
+    [AccountingInvoicesAction.RecordPayment]: [
+      () => addPayment({ invoiceId: issued.id, amountCents: 100, method: PaymentMethod.Check }),
+    ],
+
+    [AccountingInvoicesAction.Void]: [
+      () => voidSentInvoice(issued.id),
+    ],
+  };
+}
+
+/* What the database holds for the two invoices: status, lines, notes and
+   payments. It is the same before and after a refused call. */
+function stored(made: InvoiceWithLines, issued: InvoiceWithLines): unknown {
+  const draftNow = findInvoice(made.id);
+  const sentNow = findInvoice(issued.id);
+
+  return {
+    draft: [draftNow.status, draftNow.notes, draftNow.lines.map((line) => [line.id, line.quantity])],
+    sent: [sentNow.status, sentNow.payments.length, sentNow.lines.length],
+  };
 }
 
 test("authorize", () => {
@@ -133,7 +179,7 @@ test("authorize", () => {
 
     for (const action of ACTIONS) {
       for (const [name, call] of Object.entries(GUARDED[action])) {
-        const err = throws(call);
+        const err = throws(() => settle(call()));
 
         assert(err instanceof ForbiddenError, `${name} threw ${err}`);
       }
@@ -151,6 +197,43 @@ test("authorize", () => {
 
     equal(throws(() => invoicesLoad(REQUEST, RESPONSE)).message, "refused after a lookup");
     equal(throws(() => voidSentInvoice(NO_ID)).message, "refused after a lookup");
+  });
+
+  test("an async hook that rejects for an action refuses every function of it, and nothing is written", () => {
+    let sentTo = 0;
+
+    setUp();
+
+    const made = draft(LINES);
+    const issued = sent();
+    const before = stored(made, issued);
+    const calls = aimed(made, issued);
+
+    for (const refused of ACTIONS) {
+      configure({ tokenSecret: SECRET }, {
+        authorize: async (action) => {
+          await Promise.resolve();
+
+          if (action === refused) {
+            throw new ForbiddenError(`refused ${AccountingInvoicesAction[action]}`);
+          }
+        },
+        sendInvoice: () => {
+          sentTo++;
+        },
+      });
+
+      for (const call of calls[refused]) {
+        const err = throws(() => settle(call()));
+
+        assert(err instanceof ForbiddenError, `a ${AccountingInvoicesAction[refused]} call threw ${err}`);
+        equal(err.message, `refused ${AccountingInvoicesAction[refused]}`);
+      }
+
+      equal(stored(made, issued), before, `nothing was written while ${AccountingInvoicesAction[refused]} was refused`);
+    }
+
+    equal(sentTo, 0, "the sendInvoice hook was never called");
   });
 
   test("a hook that takes no argument allows every action", () => {

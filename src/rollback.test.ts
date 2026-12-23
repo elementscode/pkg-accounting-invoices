@@ -165,6 +165,103 @@ test("a throwing hook rolls the write back", () => {
     });
   });
 
+  test("an async onIssued that rejects leaves the invoice a draft", () => {
+    withClients((clientId, markerClientId) => {
+      setUp({
+        billTo: async () => ({ ...BILL_TO, name: "Northwind Outfitters LLC" }),
+        onIssued: async () => {
+          await Promise.resolve();
+          hookWrites(markerClientId);
+
+          throw new Error("the ledger refused the entry");
+        },
+      });
+
+      const made = draft(LINES, clientId);
+      const err = throws(() => issueInvoice(made.id, "2026-11-02"));
+      const after = findInvoice(made.id);
+
+      equal(err.message, "the ledger refused the entry");
+      equal(after.status, InvoiceStatus.Draft);
+      equal(after.issuedOn, null);
+      equal(after.billToName, "Northwind Outfitters");
+      equal(listInvoices({ clientId: markerClientId }), []);
+    });
+  });
+
+  test("an async onPaid that rejects stores no payment", () => {
+    withClients((clientId, markerClientId) => {
+      setUp();
+
+      const made = sent("2026-11-02", undefined, clientId);
+
+      setUp({
+        onPaid: async () => {
+          await Promise.resolve();
+          hookWrites(markerClientId);
+
+          throw new Error("the bank account is closed");
+        },
+      });
+
+      const err = throws(() => recordPayment({
+        invoiceId: made.id,
+        amountCents: 175000,
+        method: PaymentMethod.BankTransfer,
+      }));
+
+      const after = findInvoice(made.id);
+
+      equal(err.message, "the bank account is closed");
+      equal(after.payments, []);
+      equal(after.balanceCents, 175000);
+      equal(after.paidOn, null);
+      equal(listInvoices({ clientId: markerClientId }), []);
+    });
+  });
+
+  test("an async onVoided that rejects leaves the invoice sent", () => {
+    withClients((clientId, markerClientId) => {
+      setUp();
+
+      const made = sent("2026-11-02", undefined, clientId);
+
+      setUp({
+        onVoided: async () => {
+          await Promise.resolve();
+          hookWrites(markerClientId);
+
+          throw new Error("the entry is in a closed period");
+        },
+      });
+
+      const err = throws(() => voidInvoice(made.id));
+      const after = findInvoice(made.id);
+
+      equal(err.message, "the entry is in a closed period");
+      equal(after.status, InvoiceStatus.Sent);
+      equal(after.voidedAt, null);
+      equal(listInvoices({ clientId: markerClientId }), []);
+    });
+  });
+
+  test("an async onLineRemoved that rejects keeps the line", () => {
+    withClients((clientId) => {
+      setUp({
+        onLineRemoved: async () => {
+          await Promise.resolve();
+
+          throw new Error("the time entry is locked");
+        },
+      });
+
+      const made = draft(LINES, clientId);
+
+      equal(throws(() => removeLine(made.lines[0].id)).message, "the time entry is locked");
+      equal(findInvoice(made.id).lines.length, 2);
+    });
+  });
+
   test("a hook that returns commits its own write with the package's", () => {
     withClients((clientId, markerClientId) => {
       setUp({
