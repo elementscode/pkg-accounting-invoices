@@ -432,12 +432,23 @@ export function billToOf(invoice: Invoice): BillTo {
 
 /** The lines of an address as they are printed: the street lines, then the city, region and postal code, then the country. */
 export function addressLines(billTo: BillTo): string[] {
-  const region = [billTo.region, billTo.postalCode].filter((part) => part !== null).join(" ");
-  const city = [billTo.city, region].filter((part) => part !== null && part !== "").join(", ");
+  const region = present([billTo.region, billTo.postalCode]).join(" ");
+  const city = present([billTo.city, region]).join(", ");
 
-  return [billTo.line1, billTo.line2, city, billTo.country].filter((line): line is string => {
-    return line !== null && line !== "";
-  });
+  return present([billTo.line1, billTo.line2, city, billTo.country]);
+}
+
+/* The parts that are given: not null and not empty. */
+function present(parts: (string | null)[]): string[] {
+  const kept: string[] = [];
+
+  for (const part of parts) {
+    if (part !== null && part !== "") {
+      kept.push(part);
+    }
+  }
+
+  return kept;
 }
 
 /** An amount of whole cents as money, such as "$1,250.00". */
