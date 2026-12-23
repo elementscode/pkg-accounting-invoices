@@ -81,7 +81,7 @@ test("public link", () => {
   });
 
   test("with no tokenSecret, a token is refused with a message that names the option", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const id = "00000000-0000-4000-8000-000000000000";
 

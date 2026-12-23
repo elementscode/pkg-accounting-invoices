@@ -35,7 +35,7 @@ export const LINES: NewLine[] = [
 export function setUp(hooks: AccountingInvoicesHooks = {}, options: AccountingInvoicesOptions = {}): void {
   configure(
     { tokenSecret: SECRET, business: BUSINESS, ...options },
-    { authorize: () => {}, ...hooks },
+    { authorize: () => true, ...hooks },
   );
 }
 

@@ -208,7 +208,7 @@ test("pages", () => {
     setUp({ sendInvoice: () => {} });
     equal(invoiceLoad(request({ id: made.id }), RESPONSE).emails, true);
 
-    configure({ business: BUSINESS }, { authorize: () => {} });
+    configure({ business: BUSINESS }, { authorize: () => true });
     equal(invoiceLoad(request({ id: made.id }), RESPONSE).url, "", "with no tokenSecret there is no link");
 
     assert(throws(() => invoiceLoad(request({ id: "42" }), RESPONSE)) instanceof NotFoundError, "a bad id");

@@ -97,7 +97,7 @@ configure(opts?: AccountingInvoicesOptions, hooks?: AccountingInvoicesHooks): vo
 
 | Hook | Type | When the package calls it |
 |---|---|---|
-| `authorize` | `(action: AccountingInvoicesAction) => unknown` | First in every `load` except the public page's, and first in every `@rpc` function. It throws to refuse. With no hook, they refuse. |
+| `authorize` | `(action: AccountingInvoicesAction) => boolean \| Promise<boolean>` | First in every `load` except the public page's, and first in every `@rpc` function. It must return `true` to allow the action. The package waits for a promise it returns and throws a `ForbiddenError` for any other answer: `false`, nothing, or no hook. The hook may also throw to refuse, such as an `AuthError` that sends a signed-out person to sign in, and the package throws that error on unchanged. |
 | `billTo` | `(clientId: string) => BillTo \| null \| Promise<BillTo \| null>` | In `issueInvoice`. The answer is copied onto the invoice, so a draft made last week is sent with today's address. Null keeps what the draft has. |
 | `onIssued` | `(invoice: InvoiceWithLines) => unknown` | A draft was issued. The app debits accounts receivable and credits revenue. |
 | `onPaid` | `(payment: Payment, invoice: InvoiceWithLines) => unknown` | A payment was recorded, in part or in full. `invoice` already counts it. The app debits the bank and credits accounts receivable. |
@@ -332,13 +332,19 @@ import { clientBillTo } from "#app/shared/clients";
 import { requireRole } from "#app/shared/guard";
 
 invoices.configure(config.accountingInvoices, {
+  // Returns true to allow the action. requireRole throws when the signed-in
+  // person does not have the role.
   authorize: (action) => {
     switch (action) {
       case AccountingInvoicesAction.Read:
-        return requireRole("staff");
+        requireRole("staff");
+
+        return true;
 
       default:
-        return requireRole("bookkeeper");
+        requireRole("bookkeeper");
+
+        return true;
     }
   },
 

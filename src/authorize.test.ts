@@ -1,7 +1,7 @@
 import { ForbiddenError, NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
 import { configure, settle } from "./configure";
-import { LINES, SECRET, draft, sent, setUp } from "./fixtures";
-import { AccountingInvoicesAction, InvoiceWithLines, PaymentMethod } from "./models";
+import { BUSINESS, LINES, SECRET, draft, sent, setUp } from "./fixtures";
+import { AccountingInvoicesAction, InvoiceStatus, InvoiceWithLines, PaymentMethod } from "./models";
 import invoiceLoad from "./pages/invoice";
 import invoicesLoad from "./pages/invoices";
 import payLoad from "./pages/pay";
@@ -70,6 +70,8 @@ function refuse(refused: AccountingInvoicesAction): void {
       if (action === refused) {
         throw new ForbiddenError(`refused ${AccountingInvoicesAction[action]}`);
       }
+
+      return true;
     },
   });
 }
@@ -217,6 +219,8 @@ test("authorize", () => {
           if (action === refused) {
             throw new ForbiddenError(`refused ${AccountingInvoicesAction[action]}`);
           }
+
+          return true;
         },
         sendInvoice: () => {
           sentTo++;
@@ -236,12 +240,80 @@ test("authorize", () => {
     equal(sentTo, 0, "the sendInvoice hook was never called");
   });
 
+  test("a hook that returns nothing is refused by every function of every action, and nothing is written", () => {
+    setUp();
+
+    const made = draft(LINES);
+    const issued = sent();
+    const before = stored(made, issued);
+    const calls = aimed(made, issued);
+
+    // An app written for the old rule: its hook checks and returns nothing.
+    configure({ tokenSecret: SECRET }, { authorize: (() => {}) as unknown as () => boolean });
+
+    for (const action of ACTIONS) {
+      for (const call of calls[action]) {
+        const err = throws(() => settle(call()));
+
+        assert(err instanceof ForbiddenError, `a ${AccountingInvoicesAction[action]} call threw ${err}`);
+        assert(err.message.includes("returns true"), "the error says what the hook must return");
+      }
+    }
+
+    equal(stored(made, issued), before);
+  });
+
+  test("an async hook that returns true is allowed", () => {
+    configure({ tokenSecret: SECRET, business: BUSINESS }, {
+      authorize: async () => {
+        await Promise.resolve();
+
+        return true;
+      },
+    });
+
+    const made = draft(LINES);
+    const result = sendInvoice(made.id);
+
+    equal(result.invoice.status, InvoiceStatus.Sent);
+    equal(settle(invoicesLoad(REQUEST, RESPONSE)).title, "Invoices");
+  });
+
+  test("an async hook that returns false is refused by every function of every action, and nothing is written", () => {
+    setUp();
+
+    const made = draft(LINES);
+    const issued = sent();
+    const before = stored(made, issued);
+    const calls = aimed(made, issued);
+
+    configure({ tokenSecret: SECRET }, {
+      authorize: async () => {
+        await Promise.resolve();
+
+        return false;
+      },
+    });
+
+    for (const action of ACTIONS) {
+      for (const call of calls[action]) {
+        const err = throws(() => settle(call()));
+
+        assert(err instanceof ForbiddenError, `a ${AccountingInvoicesAction[action]} call threw ${err}`);
+      }
+    }
+
+    equal(stored(made, issued), before);
+  });
+
   test("a hook that takes no argument allows every action", () => {
     let asked = 0;
 
     configure({ tokenSecret: SECRET }, {
       authorize: () => {
         asked++;
+
+        return true;
       },
     });
 
