@@ -31,8 +31,11 @@ export interface InvoicesLinks {
   /** The page of one invoice, by its id. */
   invoice: (id: string) => string;
 
-  /** The app's page of one client, by the client's id. */
-  client: (id: string) => string;
+  /**
+   * The app's page of one client, by the client's id. Null in an app with
+   * no client page: the client's name is then drawn as text.
+   */
+  client: ((id: string) => string) | null;
 }
 
 /**

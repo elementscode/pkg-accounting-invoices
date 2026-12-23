@@ -131,10 +131,26 @@ function isVoid(page: InvoicePage, data: InvoiceData): boolean {
   return stateOf(page, data) === InvoiceState.Void;
 }
 
+/* The link a client opens, as the app's page writes it. Empty when the app
+   set no tokenSecret, and when the app has no public page (links.pay is
+   null). */
+function payLink(data: InvoiceData, links: InvoiceLinks): string {
+  if (data.token === "" || links.pay === null) {
+    return "";
+  }
+
+  return links.pay(data.token);
+}
+
 /* The link is shown for an invoice a client can open, when the app sends no
    email of its own or once this page has sent the invoice. */
-function showsLink(page: InvoicePage, data: InvoiceData): boolean {
-  return data.token !== "" && !isDraft(page, data) && !isVoid(page, data) && (!data.emails || page.sent);
+function showsLink(page: InvoicePage, data: InvoiceData, links: InvoiceLinks): boolean {
+  return (
+    payLink(data, links) !== "" &&
+    !isDraft(page, data) &&
+    !isVoid(page, data) &&
+    (!data.emails || page.sent)
+  );
 }
 
 function badge(state: InvoiceState): BadgeVariant {
@@ -169,7 +185,7 @@ function money(cents: number, page: InvoicePage): string {
 
 /* The words on the second row of the bar when it shows no link and nothing
    was just done: what the state of the invoice means for the person. */
-function standing(page: InvoicePage, data: InvoiceData): string {
+function standing(page: InvoicePage, data: InvoiceData, links: InvoiceLinks): string {
   if (isDraft(page, data)) {
     return "A draft. Send it to issue the invoice. Its lines cannot change after that.";
   }
@@ -178,23 +194,23 @@ function standing(page: InvoicePage, data: InvoiceData): string {
     return "This invoice is void. It bills nothing.";
   }
 
-  if (data.token === "") {
+  if (payLink(data, links) === "" && !data.emails) {
     return "";
   }
 
   return "Send again gives the client the link to this invoice once more.";
 }
 
-function shownMessage(page: InvoicePage, data: InvoiceData): string {
+function shownMessage(page: InvoicePage, data: InvoiceData, links: InvoiceLinks): string {
   if (page.message !== "") {
     return page.message;
   }
 
-  if (showsLink(page, data)) {
+  if (showsLink(page, data, links)) {
     return "";
   }
 
-  return standing(page, data);
+  return standing(page, data, links);
 }
 
 function say(page: InvoicePage, message: string): void {
@@ -208,9 +224,10 @@ function fail(page: InvoicePage, err: unknown): void {
 }
 
 /* The sentence shown after a send, by whether the app sent the link itself. */
-function sentWords(emailed: boolean, invoice: InvoiceWithLines): string {
+function sentWords(emailed: boolean, invoice: InvoiceWithLines, link: string): string {
   if (!emailed) {
-    return "Sent. Copy the link and give it to the client.";
+    // With no link to copy, the badge of the new state is the answer.
+    return link === "" ? "" : "Sent. Copy the link and give it to the client.";
   }
 
   if (invoice.billToEmail === null) {
@@ -226,7 +243,8 @@ function isBusy(page: InvoicePage): boolean {
   return page.busy !== "";
 }
 
-function onSend(page: InvoicePage): void {
+/* link is the link a client opens, or empty when the page shows none. */
+function onSend(page: InvoicePage, link: string): void {
   if (isBusy(page)) {
     return;
   }
@@ -238,7 +256,7 @@ function onSend(page: InvoicePage): void {
 
     page.invoice = result.invoice;
     page.sent = true;
-    say(page, sentWords(result.emailed, result.invoice));
+    say(page, sentWords(result.emailed, result.invoice, link));
   }
   catch (err) {
     fail(page, err);
@@ -554,7 +572,8 @@ function onSaveDetails(page: InvoicePage): void {
       <Badge slot="badge" variant={badge(stateOf(page, data))}>{invoiceStateName(page.invoice, data.today)}</Badge>
 
       <p slot="description">
-        <a href={links.client(page.invoice.clientId)}>{page.invoice.billToName}</a>,
+        <a e:if={links.client !== null} href={links.client(page.invoice.clientId)}>{page.invoice.billToName}</a>
+        <span e:else>{page.invoice.billToName}</span>,
         {money(page.invoice.balanceCents, page)} due of {money(page.invoice.totalCents, page)}
       </p>
     </PageHeader>
@@ -565,7 +584,7 @@ function onSaveDetails(page: InvoicePage): void {
           e:if={isDraft(page, data)}
           variant="primary"
           loading={page.busy === "send"}
-          onclick={() => onSend(page)}
+          onclick={() => onSend(page, payLink(data, links))}
         >
           Send
         </Button>
@@ -592,7 +611,11 @@ function onSaveDetails(page: InvoicePage): void {
           Record payment
         </Button>
 
-        <Button e:if={isOwing(page, data)} loading={page.busy === "send"} onclick={() => onSend(page)}>
+        <Button
+          e:if={isOwing(page, data)}
+          loading={page.busy === "send"}
+          onclick={() => onSend(page, payLink(data, links))}
+        >
           Send again
         </Button>
 
@@ -623,15 +646,15 @@ function onSaveDetails(page: InvoicePage): void {
 
       <div class="accounting-invoices-bar-link">
         <Input
-          e:if={showsLink(page, data)}
+          e:if={showsLink(page, data, links)}
           name="link"
-          value={links.pay(data.token)}
+          value={payLink(data, links)}
           readonly
           aria-label="The link a client opens to see this invoice"
         />
-        <Button e:if={showsLink(page, data)} onclick={() => onCopy(page, links.pay(data.token))}>Copy link</Button>
+        <Button e:if={showsLink(page, data, links)} onclick={() => onCopy(page, payLink(data, links))}>Copy link</Button>
         <p class="accounting-invoices-bar-message" role="status" data-kind={page.messageKind}>
-          {shownMessage(page, data)}
+          {shownMessage(page, data, links)}
         </p>
       </div>
     </section>

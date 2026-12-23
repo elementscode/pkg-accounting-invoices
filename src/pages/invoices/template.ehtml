@@ -298,7 +298,8 @@ function tabValue(state: InvoiceTab): string {
                 </a>
               </TableCell>
               <TableCell class="accounting-invoices-client">
-                <a href={links.client(invoice.clientId)}>{invoice.billToName}</a>
+                <a e:if={links.client !== null} href={links.client(invoice.clientId)}>{invoice.billToName}</a>
+                <span e:else>{invoice.billToName}</span>
               </TableCell>
               <TableCell>{dayOrDash(invoice.issuedOn)}</TableCell>
               <TableCell>{dayOrDash(invoice.dueOn)}</TableCell>

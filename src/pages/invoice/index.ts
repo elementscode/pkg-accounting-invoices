@@ -12,15 +12,20 @@ export interface InvoiceLinks {
   /** The invoices page. The back link leads there, and so does deleting a draft. */
   invoices: string;
 
-  /** The app's page of one client, by the client's id. */
-  client: (id: string) => string;
+  /**
+   * The app's page of one client, by the client's id. Null in an app with
+   * no client page: the client's name is then drawn as text.
+   */
+  client: ((id: string) => string) | null;
 
   /**
    * The public page of the invoice, by the invoice's token. The page shows
    * it for the person to copy and give to the client, so the app writes it
-   * in full, from `getAppUrl()` and the route it gave the public page.
+   * in full, from `getAppUrl()` and the route it gave the public page. Null
+   * in an app that does not route the public page: the link and its Copy
+   * link button are then not drawn.
    */
-  pay: (token: string) => string;
+  pay: ((token: string) => string) | null;
 }
 
 /**

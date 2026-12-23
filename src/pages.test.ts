@@ -268,9 +268,53 @@ test("pages", () => {
     const link = `https://t-app.example.test/open/${invoiceToken(made.id)}`;
 
     equal(hrefs(page).sort(), ["/t-app/all", `/t-app/who/${made.clientId}`]);
+    has(page, `${made.billToName}</a>,`);
     has(page, `value='${link}'`);
     equal(plain(page).split("/open/").length, 2, "the link to copy is written once, as links.pay gave it");
     hasNot(page, "localhost");
+  });
+
+  test("with no client link the invoices page writes the client's name as text", () => {
+    setUp();
+
+    const made = sent();
+    const data = invoicesLoad(request({}, { client: made.clientId }), RESPONSE);
+    const page = new Invoices({ data, links: { ...LIST_LINKS, client: null } }).toHtml();
+
+    has(page, `<span>${made.billToName}</span>`);
+    assert(hrefs(page).includes(`/t-app/one/${made.id}`), "the number still links to the invoice");
+
+    for (const link of hrefs(page)) {
+      assert(link.startsWith("/t-app/one/") || samePage(link), `${link} is not the invoice or the same page`);
+    }
+  });
+
+  test("with no client link the page of one invoice writes the client's name as text", () => {
+    setUp();
+
+    const made = sent();
+    const data = invoiceLoad(request({ id: made.id }), RESPONSE);
+    const page = new Invoice({ data, links: { ...INVOICE_LINKS, client: null } }).toHtml();
+
+    has(page, `<span>${made.billToName}</span>,`);
+    equal(hrefs(page), ["/t-app/all"], "the list is the one address");
+    has(page, "Copy link");
+  });
+
+  test("with no pay link the page of a sent invoice shows no link to copy", () => {
+    setUp();
+
+    const made = sent();
+    const data = invoiceLoad(request({ id: made.id }), RESPONSE);
+    const page = new Invoice({ data, links: { ...INVOICE_LINKS, pay: null } }).toHtml();
+
+    hasNot(page, "Copy link");
+    hasNot(page, "name='link'");
+    hasNot(page, invoiceToken(made.id));
+    hasNot(page, "Send again gives the client the link");
+    has(page, "Record payment");
+    has(page, ">Print<");
+    equal(hrefs(page).sort(), ["/t-app/all", `/t-app/who/${made.clientId}`]);
   });
 
   test("an app's page writes the links where it places the template", () => {
