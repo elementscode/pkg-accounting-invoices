@@ -497,9 +497,9 @@ export function createInvoice(input: NewInvoice): InvoiceWithLines {
       returning id
     `.firstOrThrow();
 
-    input.lines.forEach((line, index) => {
+    for (const [index, line] of input.lines.entries()) {
       insertLine(inserted.id, index + 1, line);
-    });
+    }
 
     return findInvoice(inserted.id);
   });
