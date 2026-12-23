@@ -24,9 +24,20 @@ export interface InvoicesFilter {
 }
 
 /**
+ * The addresses the invoices page links to. The app's page passes them to
+ * `<Invoices>` as `links`, so the app's routes decide every one.
+ */
+export interface InvoicesLinks {
+  /** The page of one invoice, by its id. */
+  invoice: (id: string) => string;
+
+  /** The app's page of one client, by the client's id. */
+  client: (id: string) => string;
+}
+
+/**
  * What the invoices page shows: one page of the invoices the filter
- * matches. path and clientPath are from the app's config, and the links in
- * the page start with them. aging counts every invoice, whatever the filter.
+ * matches. aging counts every invoice, whatever the filter.
  */
 export interface InvoicesData {
   /**
@@ -35,8 +46,6 @@ export interface InvoicesData {
    * sets it on the data it passes to the template.
    */
   title: string;
-  path: string;
-  clientPath: string;
   numberPrefix: string;
   currency: string;
   today: string;
@@ -104,8 +113,6 @@ export default function load(req: Request, res: Response): InvoicesData {
 
   return {
     title: "Invoices",
-    path: options.path,
-    clientPath: options.clientPath,
     numberPrefix: options.numberPrefix,
     currency: options.currency,
     today,

@@ -6,12 +6,14 @@ import type { InvoiceEmailData } from "../../models";
  * with the invoice's number, the amount still owed and the due day, and the
  * link to the invoice. It has no `<html>`. The app's `@email` template
  * draws it inside its own layout and sends it. `data` is what the
- * `sendInvoice` hook is given, and what `invoiceEmailData()` returns.
+ * `sendInvoice` hook is given, and what `invoiceEmailData()` returns. `url`
+ * is the link to the app's public invoice page, written in full, which the
+ * app builds from `getAppUrl()`, its own route and `data.token`.
  */
-<InvoiceBody (data: InvoiceEmailData)>
+<InvoiceBody (data: InvoiceEmailData, url: string)>
   <div class="accounting-invoices-email">
     <p>Hello {data.name},</p>
     <p>{data.summary}</p>
-    <p><a class="accounting-invoices-email-button" href={data.url}>View invoice</a></p>
+    <p><a class="accounting-invoices-email-button" href={url}>View invoice</a></p>
   </div>
 </InvoiceBody>

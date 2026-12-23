@@ -1,5 +1,5 @@
 import "./style.css";
-import type { InvoiceData } from "./index";
+import type { InvoiceData, InvoiceLinks } from "./index";
 import { flush, redirect } from "@elements/app";
 import {
   AlertDialog,
@@ -134,7 +134,7 @@ function isVoid(page: InvoicePage, data: InvoiceData): boolean {
 /* The link is shown for an invoice a client can open, when the app sends no
    email of its own or once this page has sent the invoice. */
 function showsLink(page: InvoicePage, data: InvoiceData): boolean {
-  return data.url !== "" && !isDraft(page, data) && !isVoid(page, data) && (!data.emails || page.sent);
+  return data.token !== "" && !isDraft(page, data) && !isVoid(page, data) && (!data.emails || page.sent);
 }
 
 function badge(state: InvoiceState): BadgeVariant {
@@ -178,7 +178,7 @@ function standing(page: InvoicePage, data: InvoiceData): string {
     return "This invoice is void. It bills nothing.";
   }
 
-  if (data.url === "") {
+  if (data.token === "") {
     return "";
   }
 
@@ -249,7 +249,7 @@ function onSend(page: InvoicePage): void {
 
 /* Deletes the draft and opens the list. The button is no longer busy when
    the browser leaves, so the page is not kept with a button that spins. */
-function onDeleteDraft(page: InvoicePage, data: InvoiceData): void {
+function onDeleteDraft(page: InvoicePage, links: InvoiceLinks): void {
   if (isBusy(page)) {
     return;
   }
@@ -259,7 +259,7 @@ function onDeleteDraft(page: InvoicePage, data: InvoiceData): void {
   try {
     deleteDraft(page.invoice.id);
     page.busy = "";
-    redirect(data.path);
+    redirect(links.invoices);
   }
   catch (err) {
     fail(page, err);
@@ -541,17 +541,20 @@ function onSaveDetails(page: InvoicePage): void {
  * its state allows, the form that changes the lines of a draft, and the
  * invoice as it prints. Each button shows the new state when the server
  * answers, with no reload. data is what the page's load function returns.
+ * links is where the page leads: the invoices page, the client's page and
+ * the public page of the invoice, which the app's page decides.
  */
 <Invoice (
   data: InvoiceData,
+  links: InvoiceLinks,
   private page: InvoicePage = pageOf(data),
 )>
   <div class="accounting-invoices-invoice stack is-xl">
-    <PageHeader title={data.title} backHref={data.path} backText="Invoices">
+    <PageHeader title={data.title} backHref={links.invoices} backText="Invoices">
       <Badge slot="badge" variant={badge(stateOf(page, data))}>{invoiceStateName(page.invoice, data.today)}</Badge>
 
       <p slot="description">
-        <a href={`${data.clientPath}/${page.invoice.clientId}`}>{page.invoice.billToName}</a>,
+        <a href={links.client(page.invoice.clientId)}>{page.invoice.billToName}</a>,
         {money(page.invoice.balanceCents, page)} due of {money(page.invoice.totalCents, page)}
       </p>
     </PageHeader>
@@ -575,7 +578,7 @@ function onSaveDetails(page: InvoicePage): void {
           <Button slot="trigger" variant="outline" loading={page.busy === "delete"}>Delete draft</Button>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep the draft</AlertDialogCancel>
-            <AlertDialogAction variant="danger" onclick={() => onDeleteDraft(page, data)}>Delete draft</AlertDialogAction>
+            <AlertDialogAction variant="danger" onclick={() => onDeleteDraft(page, links)}>Delete draft</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialog>
 
@@ -622,11 +625,11 @@ function onSaveDetails(page: InvoicePage): void {
         <Input
           e:if={showsLink(page, data)}
           name="link"
-          value={data.url}
+          value={links.pay(data.token)}
           readonly
           aria-label="The link a client opens to see this invoice"
         />
-        <Button e:if={showsLink(page, data)} onclick={() => onCopy(page, data.url)}>Copy link</Button>
+        <Button e:if={showsLink(page, data)} onclick={() => onCopy(page, links.pay(data.token))}>Copy link</Button>
         <p class="accounting-invoices-bar-message" role="status" data-kind={page.messageKind}>
           {shownMessage(page, data)}
         </p>

@@ -17,7 +17,8 @@ export interface PayData {
 
 /**
  * Loads the public page of the invoice whose token is `req.params.token`.
- * An app routes it at `<payPath>/:token`, outside its sign-in. This is the
+ * An app routes it at a path that ends in `:token`, outside its sign-in,
+ * and links to it with `invoiceToken(id)` in that place. This is the
  * one load function that does not call the authorize hook: a client is not
  * signed in, and the signed token is the permission. It throws a
  * NotFoundError for a token `invoiceToken` did not make, and for a draft,

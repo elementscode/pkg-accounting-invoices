@@ -23,7 +23,7 @@ export {
   voidInvoice,
 } from "./services";
 export { invoiceEmailData } from "./email";
-export { findInvoiceByToken, invoiceToken, invoiceUrl } from "./tokens";
+export { findInvoiceByToken, invoiceToken } from "./tokens";
 export {
   addPayment,
   deleteDraft,

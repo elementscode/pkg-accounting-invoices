@@ -11,21 +11,11 @@ import {
 } from "./models";
 
 /**
- * Plain values from the app's config.jsoc, passed as `config.accountingInvoices`.
+ * Plain values from the app's config.jsoc, passed as
+ * `config.accountingInvoices`. None is a path or an address: the app's
+ * index.ts routes the pages, and each page's template takes its links.
  */
 export interface AccountingInvoicesOptions {
-  /** The path the app routes the invoices pages under. Links in the pages start with it. */
-  path?: string;
-
-  /** The path the app routes the public invoice page under. The page of one invoice is `${payPath}/${token}`. */
-  payPath?: string;
-
-  /** The path of the app's client pages. A client's name links to `${clientPath}/${clientId}`. */
-  clientPath?: string;
-
-  /** The app's own address, with no path. The link sent to a client starts with it. */
-  appUrl?: string;
-
   /** The ISO 4217 code of the currency a new invoice bills in, such as "USD". */
   currency?: string;
 
@@ -92,8 +82,10 @@ export interface AccountingInvoicesHooks {
 
   /**
    * Sends the client the email of an invoice. It is given what the email
-   * says, which `<InvoiceBody>` draws: the app sends its own `@email`
-   * template from it. It is called after the issue has committed, and a
+   * says and the invoice's `token`. The app builds the link to its public
+   * invoice page from `getAppUrl()`, its own route and the token, and
+   * sends its own `@email` template, which gives `<InvoiceBody>` the data
+   * and the link. It is called after the issue has committed, and a
    * promise it returns is waited for. It returns true when it sent the
    * email. Any other answer means it did not, such as false for an invoice
    * with no billing email (`data.to` is null). With no hook, or after any
@@ -104,10 +96,6 @@ export interface AccountingInvoicesHooks {
 }
 
 const DEFAULTS: Required<AccountingInvoicesOptions> = {
-  path: "/invoices",
-  payPath: "/pay",
-  clientPath: "/clients",
-  appUrl: "http://localhost:4000",
   currency: "USD",
   numberPrefix: "INV-",
   termsDays: 30,

@@ -26,14 +26,12 @@ elements install @elements/accounting-invoices
 
 ### Config Keys
 
-The package reads one section of the app's `config.jsoc`.
+The package reads one section of the app's `config.jsoc`. The section holds
+settings. It has no path and no address: the app's `index.ts` routes the
+pages, and each page's template takes its links from the app's page.
 
 ```jsoc config.jsoc
 accountingInvoices: {
-  path: "/b/invoices",
-  payPath: "/pay",
-  clientPath: "/b/clients",
-  appUrl: env("APP_URL", "http://localhost:4100"),
   currency: "USD",
   numberPrefix: "INV-",
   termsDays: 30,
@@ -47,22 +45,24 @@ accountingInvoices: {
 },
 ```
 
-The section works in development as written here, because both `env()` calls
-have a second argument that is used when the variable is not set. Two keys
-need a production value. `tokenSecret` signs the link a client opens without
-signing in: set `INVOICE_TOKEN_SECRET` to a long random value that you
-generate and keep. `appUrl` is the start of that link: set `APP_URL` to the
-public address of the app, such as `https://app.example.com`. `business` is
-the sender printed at the top of every invoice.
+The section works in development as written here, because the `env()` call
+has a second argument that is used when the variable is not set. One key
+needs a production value. `tokenSecret` signs the token in the link a client
+opens without signing in: set `INVOICE_TOKEN_SECRET` to a long random value
+that you generate and keep. `business` is the sender printed at the top of
+every invoice.
 
 ### Setup
 
 The call goes in `setup/packages.ts`, which the web server, the job worker
 and tests all run. `apps/services` casts the section to
 `AccountingInvoicesOptions`, and `numberOf` and `issuedPostingOf` are
-functions of the same file.
+functions of the same file. The `sendInvoice` hook builds the link in the
+email: `getAppUrl()` is the app's address, `/pay/` is the route the app
+gave the public page in `index.ts`, and `data.token` is the signed token.
 
 ```ts setup/packages.ts
+import { getAppUrl } from "@elements/app";
 import config from "#config";
 import * as accountingInvoices from "@elements/accounting-invoices";
 import type { AccountingInvoicesOptions } from "@elements/accounting-invoices";
@@ -139,7 +139,11 @@ accountingInvoices.configure(config.accountingInvoices as AccountingInvoicesOpti
     const sent = email.send({
       to: data.to,
       subject: data.subject,
-      body: new InvoiceEmail({ layout: email.layoutData(), data }),
+      body: new InvoiceEmail({
+        layout: email.layoutData(),
+        data,
+        url: `${getAppUrl()}/pay/${data.token}`,
+      }),
       kind: MessageKind.Transactional,
       idempotencyKey: data.idempotencyKey,
     });
@@ -155,10 +159,13 @@ accountingInvoices.configure(config.accountingInvoices as AccountingInvoicesOpti
 
 The package has three pages: the invoices page, the page of one invoice, and
 the public page a client opens from a signed link. Each is a page of the app,
-which holds `<html>` and the app's layout. This is the invoices page of
-`apps/services`. `shellFor`, `Shell`, `SiteLayout` and the favicon are files
-of that scaffold. The page of one invoice is written the same way with
-`pages/invoice`, `InvoiceData` and `<Invoice {data} />`.
+which holds `<html>` and the app's layout, and which gives the package's
+template its `links`: where each link of the page leads. A link that takes
+an id is a function. `links` is required, so an app's page that leaves one
+out does not compile. This is the invoices page of `apps/services`.
+`shellFor`, `Shell`, `SiteLayout` and the favicon are files of that
+scaffold. A tab, an aging figure, a filter and a page of the list are
+queries on the same page, so they need no link.
 
 ```ts app/pages/invoices/list/index.ts
 import { Request, Response } from "@elements/app";
@@ -193,14 +200,72 @@ import { SiteLayout } from "#app/shared/templates/site-layout";
   </head>
   <body>
     <SiteLayout {shell} active="invoices">
-      <Invoices {data} />
+      <Invoices
+        {data}
+        links={{
+          invoice: (id: string) => `/b/invoices/${id}`,
+          client: (id: string) => `/b/clients/${id}`,
+        }}
+      />
+    </SiteLayout>
+  </body>
+</html>
+```
+
+The page of one invoice shows the link a client opens, for the person to
+copy, so its route gives the template the app's address from `getAppUrl()`,
+which runs on the server.
+
+```ts app/pages/invoices/invoice/index.ts
+import { Request, Response, getAppUrl } from "@elements/app";
+import load from "@elements/accounting-invoices/pages/invoice";
+import { shellFor } from "#app/shared/shell";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    shell: shellFor(req),
+    appUrl: getAppUrl(),
+    data: load(req, res),
+  });
+}
+```
+
+```ehtml app/pages/invoices/invoice/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { InvoiceData } from "@elements/accounting-invoices/pages/invoice";
+import { Invoice } from "@elements/accounting-invoices/pages/invoice/template";
+import { Shell } from "#app/shared/site";
+import { SiteLayout } from "#app/shared/templates/site-layout";
+
+<html lang="en" class="page-invoices-invoice" (
+  shell: Shell = { sidebarOpen: true, userName: "" },
+  appUrl: string,
+  data: InvoiceData,
+)>
+  <head>
+    <title>{data.title}</title>
+    <meta name="description" content="One invoice, its lines and its payments.">
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <SiteLayout {shell} active="invoices">
+      <Invoice
+        {data}
+        links={{
+          invoices: "/b/invoices",
+          client: (id: string) => `/b/clients/${id}`,
+          pay: (token: string) => `${appUrl}/pay/${token}`,
+        }}
+      />
     </SiteLayout>
   </body>
 </html>
 ```
 
 The public page is outside the business application, in the layout of the
-public site. `currentViewer`, `Viewer`, `NOBODY` and `PublicLayout` are files
+public site. It links nowhere, so `<Pay>` takes no `links`. `currentViewer`, `Viewer`, `NOBODY` and `PublicLayout` are files
 of `apps/services`.
 
 ```ts app/pages/pay/index.ts
@@ -246,9 +311,12 @@ import { NOBODY, Viewer } from "#app/shared/viewer";
 </html>
 ```
 
-The routes go in `index.ts`. The invoices page is at the `path` key, the page
-of one invoice at `<path>/:id`, and the public page at `<payPath>/:token`.
-The app's middleware lets every path under `/pay/` through without a session.
+The routes go in `index.ts`, and they are the one place that decides the
+paths. The page of one invoice reads `req.params.id` and the public page
+reads `req.params.token`, so their routes name those two segments. The
+paths written in the `links` above and in the `sendInvoice` hook are these
+routes. The app's middleware lets every path under `/pay/` through without a
+session.
 
 ```ts index.ts
 import invoices from "#app/pages/invoices/list";
@@ -387,7 +455,9 @@ billed is unbilled again. `onLineRemoved` releases the time of one line of a
 draft the same way.
 
 `sendInvoice` is given the data of the invoice's email and returns `true`
-when it sent the email. The app sends its own `@email` template through
+when it sent the email. The data has the invoice's `token` and no link: the
+hook builds the link, as the call under "Setup" does, and passes it to the
+template as `url`. The app sends its own `@email` template through
 `@elements/email`: the package's `<InvoiceBody>` inside the layout of
 `@elements/email`.
 
@@ -408,13 +478,14 @@ import { Layout } from "@elements/email/emails/layout/template";
 <html lang="en" (
   layout: LayoutData,
   data: InvoiceEmailData,
+  url: string,
 )>
   <head>
     <title>{data.subject}</title>
   </head>
   <body class="email invoice">
     <Layout data={layout}>
-      <InvoiceBody {data} />
+      <InvoiceBody {data} {url} />
     </Layout>
   </body>
 </html>
@@ -494,14 +565,10 @@ configure(opts?: AccountingInvoicesOptions, hooks?: AccountingInvoicesHooks): vo
 
 | Option | Type | Default | What it sets |
 |---|---|---|---|
-| `path` | `string` | `"/invoices"` | Where the app routes the invoices pages. Links in the pages start with it. |
-| `payPath` | `string` | `"/pay"` | Where the app routes the public page. The page of one invoice is `${payPath}/${token}`. |
-| `clientPath` | `string` | `"/clients"` | The app's client pages. A client's name links to `${clientPath}/${clientId}`. |
-| `appUrl` | `string` | `"http://localhost:4000"` | The app's address, which the link sent to a client starts with. |
 | `currency` | `string` | `"USD"` | The currency of a new invoice that names none. |
 | `numberPrefix` | `string` | `"INV-"` | Written before the number, which is padded to four digits: `INV-0042`. |
 | `termsDays` | `number` | `30` | The days from the issue day to the due day of an invoice that names no due day. |
-| `tokenSecret` | `string` | `""` | Signs the public link. `invoiceToken`, `invoiceUrl`, `findInvoiceByToken` and `sendInvoice` throw while it is empty. |
+| `tokenSecret` | `string` | `""` | Signs the token of the public link. `invoiceToken`, `invoiceEmailData`, `findInvoiceByToken` and `sendInvoice` throw while it is empty. |
 | `business` | `Business` | `{ name: "", lines: [] }` | The sender printed at the top of every invoice: `{ name: string; lines: string[]; email?: string; phone?: string }`. |
 
 | Hook | Type | When the package calls it |
@@ -512,7 +579,7 @@ configure(opts?: AccountingInvoicesOptions, hooks?: AccountingInvoicesHooks): vo
 | `onPaid` | `(payment: Payment, invoice: InvoiceWithLines) => unknown` | A payment was recorded, in part or in full. `invoice` already counts it. The app debits the bank and credits accounts receivable. |
 | `onVoided` | `(invoice: InvoiceWithLines) => unknown` | A sent invoice was made void. The app reverses the entry of the issue and releases the billed time. |
 | `onLineRemoved` | `(line: Line, invoice: Invoice) => unknown` | A line was removed from a draft, or is a line of a draft that was deleted. The app releases the time the line billed. |
-| `sendInvoice` | `(data: InvoiceEmailData) => boolean \| Promise<boolean>` | After the issue has committed, with the data of the invoice's email, so the app sends its own `@email` template. The package waits for a promise the hook returns. The hook returns `true` when it sent the email. With no hook, or after any other answer, the invoice page shows the link with a Copy link button. |
+| `sendInvoice` | `(data: InvoiceEmailData) => boolean \| Promise<boolean>` | After the issue has committed, with the data of the invoice's email, so the app sends its own `@email` template. The data has the invoice's `token`, and the app builds the link from `getAppUrl()`, its own route and the token. The package waits for a promise the hook returns. The hook returns `true` when it sent the email. With no hook, or after any other answer, the invoice page shows the link with a Copy link button. |
 
 A hook may return a promise, as a function that reads the app's database
 does. The package waits for every hook. Each `on` hook is called inside the
@@ -591,11 +658,12 @@ app's hooks, its seed and its own pages can call them. The functions under
 - `latestBillToName(clientId: string): string | null` is the name a client's
   newest invoice is addressed to.
 - `invoiceToken(id: string): string` is the invoice id, a dot, and the
-  HMAC-SHA256 of the id with `tokenSecret`, in base64url.
+  HMAC-SHA256 of the id with `tokenSecret`, in base64url. The app joins it
+  to its own address and the route of its public page to make the link:
+  `${getAppUrl()}/pay/${invoiceToken(id)}` for the route `/pay/:token`.
 - `findInvoiceByToken(token: string): InvoiceWithLines | null` returns null
   for a token `invoiceToken` did not make. The signatures are compared in
   constant time.
-- `invoiceUrl(id: string): string` is `appUrl`, `payPath` and the token.
 - `aging(today?: string): Aging` is what clients owe by aging bucket:
   `{ currentCents; days1to30Cents; days31to60Cents; over60Cents; totalCents }`.
 - `receivables(today?: string): Receivables` is
@@ -643,8 +711,9 @@ app's hooks, its seed and its own pages can call them. The functions under
 - `sendInvoice(id: string): SentInvoice` issues a draft, then calls the
   `sendInvoice` hook with the data of the invoice's email. On a sent invoice
   it only calls the hook again. `SentInvoice` is
-  `{ invoice: InvoiceWithLines; url: string; emailed: boolean }`, and
-  `emailed` is true only when the hook returned `true`.
+  `{ invoice: InvoiceWithLines; token: string; emailed: boolean }`. `token`
+  is the token of the invoice's public page, and `emailed` is true only
+  when the hook returned `true`.
 - `addPayment(input: NewPayment): InvoiceWithLines`.
 - `voidSentInvoice(id: string): InvoiceWithLines`.
 
@@ -659,18 +728,19 @@ The `sendInvoice` hook is given an `InvoiceEmailData`:
 | `name` | The name the invoice is addressed to. |
 | `subject` | Such as "Invoice INV-0042 from Harbor Ledger Studio". |
 | `summary` | One sentence: the number, the business, the amount still owed and the due day. |
-| `url` | The public link of the invoice. It is absolute. |
+| `token` | The signed token of the invoice's public page. The app joins it to its own address and route to make the link. |
 | `invoiceId` | The id of the invoice. |
 | `idempotencyKey` | `invoice:<id>:sent:<the second it was sent>`. An app that must send a message once keys the send on it. |
 
-`invoiceEmailData(invoice: InvoiceWithLines, url: string, sentAt?: Date): InvoiceEmailData`
+`invoiceEmailData(invoice: InvoiceWithLines, sentAt?: Date): InvoiceEmailData`
 returns the same data for an app that sends the email of an invoice of its
 own accord.
 
 `<InvoiceBody>` is exported from
-`@elements/accounting-invoices/emails/invoice/template` and takes one
-attribute, `data`, an `InvoiceEmailData`. It draws a greeting with the name,
-the summary and the link. It has no `<html>`. The link has the class
+`@elements/accounting-invoices/emails/invoice/template` and takes two
+attributes: `data`, an `InvoiceEmailData`, and `url`, the link to the
+invoice written in full, which the app builds. It draws a greeting with the
+name, the summary and the link. It has no `<html>`. The link has the class
 `accounting-invoices-email-button`, which the template's own stylesheet
 styles.
 
@@ -682,9 +752,13 @@ sent. "Integration" at the top of this page has both files.
 
 The package has no router and no `<html>` page. Each page is a folder under
 `src/pages` with two files. `index.ts` exports the page's data type and a
-default `load(req, res)` function. `template.ehtml` exports one template that
-takes the data as its `data` attribute. The app adds a page of its own for
-each one, with its own `<html>`, title and layout. Every `load` returns
+default `load(req, res)` function, and the type of the page's `links` when
+the page links somewhere. `template.ehtml` exports one template that takes
+the data as its `data` attribute and the links as its `links` attribute. The
+app adds a page of its own for each one, with its own `<html>`, title and
+layout, and routes it at the path it chooses. The package holds no path: a
+link to another page is in `links`, and a link to the same page with other
+filters is a query such as `?state=open`. Every `load` returns
 `title`. The template writes `title` as the page's `<h1>`, and the app writes
 it in its `<title>`. An app that names a page otherwise in its menu sets
 `data.title` to the menu's label before it passes `data` to the template.
@@ -693,11 +767,22 @@ Every page is built from the page templates of `@elements/ui`: `PageHeader`
 for the title, `TableFrame` and `Toolbar` around the table of invoices, and
 `FormSection` for the forms.
 
-| Page folder | Template | Data type | Route | Menu label | Icon | What `load` checks and reads |
+| Page folder | Template | Data type | A route an app gives it | Menu label | Icon | What `load` checks and reads |
 |---|---|---|---|---|---|---|
 | `invoices` | `<Invoices>` | `InvoicesData` | `/invoices` | Invoices | `file-text` | `Read`. The query narrows the list: `state` (`draft`, `open`, `overdue`, `paid`, `void`), `aging` (`current`, `days1to30`, `days31to60`, `over60`, `all`), `month` (`2026-11`), `client` (a client id). `page` picks a page of 50 invoices. |
 | `invoice` | `<Invoice>` | `InvoiceData` | `/invoices/:id` | | | `Read`. Throws a not-found error when no invoice has `req.params.id`. |
 | `pay` | `<Pay>` | `PayData` | `/pay/:token` | | | No `authorize`. Throws a not-found error when `req.params.token` is not a token `invoiceToken` made, and for a draft. |
+
+The links each template takes:
+
+| Template | Links type | Member | Where it leads |
+|---|---|---|---|
+| `<Invoices>` | `InvoicesLinks` | `invoice: (id: string) => string` | The page of one invoice. |
+| | | `client: (id: string) => string` | The app's page of one client. |
+| `<Invoice>` | `InvoiceLinks` | `invoices: string` | The invoices page. The back link leads there, and so does deleting a draft. |
+| | | `client: (id: string) => string` | The app's page of one client. |
+| | | `pay: (token: string) => string` | The public page of the invoice, written in full with the app's address, because the person copies it. `data.token` is the token. |
+| `<Pay>` | none | | The page links nowhere. |
 
 The `invoices` page shows what clients owe in four aging figures and their
 total, each a link that narrows the list. Its tabs narrow the list by state.
@@ -711,8 +796,9 @@ Delete draft, and a form that adds, changes and removes its lines and sets
 its due day and notes. A sent invoice with a balance has Record payment, Send
 again, Void and Print. Void is disabled, with the reason, once the invoice
 has a payment. A paid invoice has Print, and a void invoice has Print. The
-public link is shown with a Copy link button on a sent or paid invoice when
-the app passed no `sendInvoice` hook, and after Send on this page.
+public link, which `links.pay` makes from the invoice's token, is shown with
+a Copy link button on a sent or paid invoice when the app passed no
+`sendInvoice` hook, and after Send on this page.
 
 Route the `pay` page outside the app's sign-in, in the layout of the app's
 public pages and not the layout of its signed-in pages. It shows the invoice, what is due and a Print button. It has no payment form.

@@ -1,5 +1,5 @@
 import "./style.css";
-import type { InvoicesData, InvoicesFilter } from "./index";
+import type { InvoicesData, InvoicesFilter, InvoicesLinks } from "./index";
 import { Badge, BadgeLink } from "@elements/ui/badge";
 import { ButtonLink } from "@elements/ui/button";
 import { Icon } from "@elements/ui/icon";
@@ -60,10 +60,10 @@ const FILTERS: (keyof InvoicesFilter)[] = ["state", "aging", "month", "client"];
    opens it with the tabs, the figures and the top of the table in view. */
 const LIST_ID = "accounting-invoices-list";
 
-/* The address of the list with a filter changed, at a page. An empty filter
-   and the first page are left out of the address. */
+/* The address of the list with a filter changed, at a page: a query on the
+   page the browser is on, so it names no path. An empty filter and the
+   first page are left out of it. */
 function listUrl(
-  path: string,
   filter: InvoicesFilter,
   change: Partial<InvoicesFilter>,
   page: number = 1,
@@ -81,11 +81,7 @@ function listUrl(
     parts.push(`page=${page}`);
   }
 
-  if (parts.length === 0) {
-    return `${path}#${LIST_ID}`;
-  }
-
-  return `${path}?${parts.join("&")}#${LIST_ID}`;
+  return `?${parts.join("&")}#${LIST_ID}`;
 }
 
 function bucketCents(aging: Aging, bucket: AgingBucket): number {
@@ -110,11 +106,11 @@ function figures(aging: Aging): Figure[] {
 
 /* An aging figure counts sent invoices only, so choosing one leaves the tabs on All. */
 function figureUrl(data: InvoicesData, figure: Figure): string {
-  return listUrl(data.path, data.filter, { aging: figure.aging, state: "" });
+  return listUrl(data.filter, { aging: figure.aging, state: "" });
 }
 
 function tabUrl(data: InvoicesData, tab: Tab): string {
-  return listUrl(data.path, data.filter, { state: tab.state, aging: "" });
+  return listUrl(data.filter, { state: tab.state, aging: "" });
 }
 
 function current(active: boolean): "true" | undefined {
@@ -139,20 +135,20 @@ function chips(data: InvoicesData): Chip[] {
   const set: Chip[] = [];
 
   if (data.filter.aging !== "") {
-    set.push({ label: agingLabel(data.filter.aging), href: listUrl(data.path, data.filter, { aging: "" }) });
+    set.push({ label: agingLabel(data.filter.aging), href: listUrl(data.filter, { aging: "" }) });
   }
 
   if (data.filter.month !== "") {
     set.push({
       label: `Issued in ${formatMonth(data.filter.month)}`,
-      href: listUrl(data.path, data.filter, { month: "" }),
+      href: listUrl(data.filter, { month: "" }),
     });
   }
 
   if (data.filter.client !== "") {
     set.push({
       label: data.clientName === "" ? "One client" : data.clientName,
-      href: listUrl(data.path, data.filter, { client: "" }),
+      href: listUrl(data.filter, { client: "" }),
     });
   }
 
@@ -211,10 +207,12 @@ function tabValue(state: InvoiceTab): string {
  * The whole content of the invoices page: what clients owe by how late it
  * is, tabs for each state, the filters that are set, and the table of
  * invoices with a row of totals. data is what the page's load function
- * returns.
+ * returns. links is where an invoice's number and a client's name lead,
+ * which the app's page decides.
  */
 <Invoices (
   data: InvoicesData,
+  links: InvoicesLinks,
 )>
   <div class="accounting-invoices-list stack is-xl">
     <PageHeader
@@ -248,7 +246,7 @@ function tabValue(state: InvoiceTab): string {
       page={data.page}
       pageSize={data.pageSize}
       total={data.total}
-      href={(page: number) => listUrl(data.path, data.filter, {}, page)}
+      href={(page: number) => listUrl(data.filter, {}, page)}
       filtered={filtered(data)}
       paginationLabel="Pages of invoices"
       emptyTitle="No invoices yet."
@@ -268,7 +266,7 @@ function tabValue(state: InvoiceTab): string {
         </BadgeLink>
       </Toolbar>
 
-      <ButtonLink e:if={filtered(data)} slot="empty" href={`${data.path}#${LIST_ID}`}>Show every invoice</ButtonLink>
+      <ButtonLink e:if={filtered(data)} slot="empty" href={`?#${LIST_ID}`}>Show every invoice</ButtonLink>
 
       <Table label="Invoices" class="accounting-invoices-table">
         <table>
@@ -295,12 +293,12 @@ function tabValue(state: InvoiceTab): string {
           <tbody>
             <tr e:for={invoice of data.invoices}>
               <TableCell class="accounting-invoices-number">
-                <a class="link-action" href={`${data.path}/${invoice.id}`}>
+                <a class="link-action" href={links.invoice(invoice.id)}>
                   {invoiceNumber(invoice.number, data.numberPrefix)}
                 </a>
               </TableCell>
               <TableCell class="accounting-invoices-client">
-                <a href={`${data.clientPath}/${invoice.clientId}`}>{invoice.billToName}</a>
+                <a href={links.client(invoice.clientId)}>{invoice.billToName}</a>
               </TableCell>
               <TableCell>{dayOrDash(invoice.issuedOn)}</TableCell>
               <TableCell>{dayOrDash(invoice.dueOn)}</TableCell>

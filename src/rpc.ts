@@ -21,7 +21,7 @@ import {
   updateLine,
   voidInvoice,
 } from "./services";
-import { invoiceUrl } from "./tokens";
+import { invoiceToken } from "./tokens";
 
 /**
  * Adds a line to a draft, or with an `id` changes that line, and returns
@@ -81,8 +81,8 @@ export function saveInvoiceDetails(id: string, details: { dueOn?: string; notes?
 
 /**
  * Sends an invoice to its client. A draft is issued first. Then the app's
- * `sendInvoice` hook is given the data of the invoice's email, after the
- * issue has committed. An invoice that was already sent is only sent again.
+ * `sendInvoice` hook is given the data of the invoice's email, with the
+ * token the app makes the link from, after the issue has committed. An invoice that was already sent is only sent again.
  * `emailed` is true only when the hook returned true. It is false when the
  * app passed no hook or its hook gave any other answer, and the page then
  * shows the link to copy.
@@ -92,9 +92,9 @@ export function saveInvoiceDetails(id: string, details: { dueOn?: string; notes?
 export function sendInvoice(id: string): SentInvoice {
   authorize(AccountingInvoicesAction.Send);
 
-  /* The link is made first, so an app with no tokenSecret is told before
+  /* The token is made first, so an app with no tokenSecret is told before
      the invoice is issued. */
-  const url = invoiceUrl(id);
+  const token = invoiceToken(id);
   const found = findInvoice(id);
 
   if (found.status === InvoiceStatus.Void) {
@@ -107,9 +107,9 @@ export function sendInvoice(id: string): SentInvoice {
 
   // Only a hook that answers true sent the email. After any other answer
   // the page shows the link to copy, as it does with no hook.
-  const emailed = askToSend(invoiceEmailData(invoice, url));
+  const emailed = askToSend(invoiceEmailData(invoice));
 
-  return { invoice, url, emailed };
+  return { invoice, token, emailed };
 }
 
 /**

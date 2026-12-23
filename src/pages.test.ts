@@ -1,10 +1,11 @@
 import { NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
+import { AppInvoice, AppInvoices } from "./app-pages";
 import { configure } from "./configure";
 import { BUSINESS, LINES, SECRET, draft, newClientId, pay, sent, setUp } from "./fixtures";
 import { AgingBucket, InvoiceWithLines, addDays, todayOn } from "./models";
-import invoiceLoad from "./pages/invoice";
+import invoiceLoad, { InvoiceLinks } from "./pages/invoice";
 import { Invoice } from "./pages/invoice/template";
-import invoicesLoad from "./pages/invoices";
+import invoicesLoad, { InvoicesLinks } from "./pages/invoices";
 import { Invoices } from "./pages/invoices/template";
 import payLoad from "./pages/pay";
 import { Pay } from "./pages/pay/template";
@@ -13,6 +14,25 @@ import { InvoiceDocument } from "./templates/invoice-document";
 import { invoiceToken } from "./tokens";
 
 const RESPONSE = {} as unknown as Response;
+
+/* The links an app's page would pass, with addresses the package could not
+   have made up, so a test sees that every link of a page comes from them. */
+const LIST_LINKS: InvoicesLinks = {
+  invoice: (id) => `/t-app/one/${id}`,
+  client: (id) => `/t-app/who/${id}`,
+};
+
+const INVOICE_LINKS: InvoiceLinks = {
+  invoices: "/t-app/all",
+  client: (id) => `/t-app/who/${id}`,
+  pay: (token) => `https://t-app.example.test/open/${token}`,
+};
+
+/* True for an address that stays on the page the browser is on: a query,
+   with or without a place in the page. */
+function samePage(link: string): boolean {
+  return link.startsWith("?") || link.startsWith("#");
+}
 
 function request(params: Record<string, string>, query: Record<string, string> = {}): Request {
   return { params, query } as unknown as Request;
@@ -40,6 +60,11 @@ function number(invoice: InvoiceWithLines, prefix: string = "INV-"): string {
   return `${prefix}${String(invoice.number).padStart(4, "0")}`;
 }
 
+/* The page of one invoice as an app's page draws it, with the test's links. */
+function shown(id: string): string {
+  return new Invoice({ data: invoiceLoad(request({ id }), RESPONSE), links: INVOICE_LINKS }).toHtml();
+}
+
 /* The invoices of one client on the list page, with a query. */
 function listed(clientId: string, query: Record<string, string> = {}): number[] {
   return invoicesLoad(request({}, { client: clientId, ...query }), RESPONSE).invoices.map((each) => each.number);
@@ -47,14 +72,12 @@ function listed(clientId: string, query: Record<string, string> = {}): number[] 
 
 test("pages", () => {
   test("the invoices load function returns the options, the aging and every invoice", () => {
-    setUp({}, { path: "/books/invoices", clientPath: "/crm/clients", numberPrefix: "HL-", currency: "USD" });
+    setUp({}, { numberPrefix: "HL-", currency: "USD" });
 
     const made = sent(todayOn());
     const data = invoicesLoad(request({}), RESPONSE);
 
     equal(data.title, "Invoices");
-    equal(data.path, "/books/invoices");
-    equal(data.clientPath, "/crm/clients");
     equal(data.numberPrefix, "HL-");
     equal(data.currency, "USD");
     equal(data.today, todayOn());
@@ -123,15 +146,15 @@ test("pages", () => {
     equal(invoicesLoad(request({}, { client: "northwind" }), RESPONSE).filter.client, "");
   });
 
-  test("the invoices page links every invoice, client, tab and aging figure under the path options", () => {
-    setUp({}, { path: "/books/invoices", clientPath: "/crm/clients", numberPrefix: "HL-" });
+  test("every link of the invoices page is one of its links or a query on the same page", () => {
+    setUp({}, { numberPrefix: "HL-" });
 
     const clientId = newClientId();
     const today = todayOn();
     const late = sent(addDays(today, -40), addDays(today, -12), clientId);
     const made = draft(LINES, clientId);
     const data = invoicesLoad(request({}, { client: clientId }), RESPONSE);
-    const page = new Invoices({ data }).toHtml();
+    const page = new Invoices({ data, links: LIST_LINKS }).toHtml();
     const links = hrefs(page);
 
     has(page, ">Invoices</h1>");
@@ -144,16 +167,16 @@ test("pages", () => {
     has(page, "$1,750.00");
     has(page, "Northwind Outfitters");
     has(page, "Remove the filter Northwind Outfitters");
-    assert(links.includes(`/books/invoices/${late.id}`), "the number links to the invoice");
-    assert(links.includes(`/books/invoices/${made.id}`), "the draft links to the invoice");
-    assert(links.includes(`/crm/clients/${clientId}`), "the client links to the client page");
-    assert(links.includes(`/books/invoices?state=overdue&client=${clientId}#accounting-invoices-list`), "a tab keeps the client filter");
-    assert(links.includes(`/books/invoices?aging=days1to30&client=${clientId}#accounting-invoices-list`), "an aging figure filters the list");
-    assert(links.includes(`/books/invoices?aging=all&client=${clientId}#accounting-invoices-list`), "the total filters the list");
-    assert(links.includes("/books/invoices#accounting-invoices-list"), "the chip removes the client filter");
+    assert(links.includes(`/t-app/one/${late.id}`), "the number links to the invoice");
+    assert(links.includes(`/t-app/one/${made.id}`), "the draft links to the invoice");
+    assert(links.includes(`/t-app/who/${clientId}`), "the client links to the client page");
+    assert(links.includes(`?state=overdue&client=${clientId}#accounting-invoices-list`), "a tab keeps the client filter");
+    assert(links.includes(`?aging=days1to30&client=${clientId}#accounting-invoices-list`), "an aging figure filters the list");
+    assert(links.includes(`?aging=all&client=${clientId}#accounting-invoices-list`), "the total filters the list");
+    assert(links.includes("?#accounting-invoices-list"), "the chip removes the client filter");
 
     for (const link of links) {
-      assert(link.startsWith("/books/invoices") || link.startsWith("/crm/clients"), `${link} is under a path option`);
+      assert(link.startsWith("/t-app/one/") || link.startsWith("/t-app/who/") || samePage(link), `${link} is not from links`);
     }
   });
 
@@ -165,43 +188,45 @@ test("pages", () => {
     sent("2001-03-31", "2001-04-30", clientId);
 
     const data = invoicesLoad(request({}, { client: clientId, month: "2001-03", aging: "over60" }), RESPONSE);
-    const page = new Invoices({ data }).toHtml();
+    const page = new Invoices({ data, links: LIST_LINKS }).toHtml();
     const links = hrefs(page);
 
     equal(data.invoices.length, 1);
     has(page, "Issued in March 2001");
     has(page, "Remove the filter Over 60 days");
-    assert(links.includes(`/invoices?month=2001-03&client=${clientId}#accounting-invoices-list`), "the aging chip removes the aging filter");
-    assert(links.includes(`/invoices?aging=over60&client=${clientId}#accounting-invoices-list`), "the month chip removes the month filter");
-    assert(links.includes("/invoices?aging=over60&month=2001-03#accounting-invoices-list"), "the client chip removes the client filter");
+    assert(links.includes(`?month=2001-03&client=${clientId}#accounting-invoices-list`), "the aging chip removes the aging filter");
+    assert(links.includes(`?aging=over60&client=${clientId}#accounting-invoices-list`), "the month chip removes the month filter");
+    assert(links.includes("?aging=over60&month=2001-03#accounting-invoices-list"), "the client chip removes the client filter");
   });
 
   test("the invoices page says what to do when nothing is listed", () => {
     setUp();
 
     const clientId = newClientId();
-    const none = new Invoices({ data: invoicesLoad(request({}, { client: clientId }), RESPONSE) }).toHtml();
+    const none = new Invoices({
+      data: invoicesLoad(request({}, { client: clientId }), RESPONSE),
+      links: LIST_LINKS,
+    }).toHtml();
 
     has(none, "No invoices match.");
     has(none, "Show every invoice");
 
     const data = invoicesLoad(request({}), RESPONSE);
-    const empty = new Invoices({ data: { ...data, invoices: [] } }).toHtml();
+    const empty = new Invoices({ data: { ...data, invoices: [] }, links: LIST_LINKS }).toHtml();
 
     has(empty, "No invoices yet.");
   });
 
-  test("the invoice load function returns the invoice, the business, the link and whether the app sends it", () => {
-    setUp({}, { path: "/books/invoices", numberPrefix: "HL-" });
+  test("the invoice load function returns the invoice, the business, the token and whether the app sends it", () => {
+    setUp({}, { numberPrefix: "HL-" });
 
     const made = sent();
     const data = invoiceLoad(request({ id: made.id }), RESPONSE);
 
     equal(data.title, `Invoice ${number(made, "HL-")}`);
-    equal(data.path, "/books/invoices");
     equal(data.invoice, made);
     equal(data.business, BUSINESS);
-    equal(data.url, `http://localhost:4000/pay/${invoiceToken(made.id)}`);
+    equal(data.token, invoiceToken(made.id));
     equal(data.emails, false);
     equal(data.today, todayOn());
 
@@ -209,17 +234,17 @@ test("pages", () => {
     equal(invoiceLoad(request({ id: made.id }), RESPONSE).emails, true);
 
     configure({ business: BUSINESS }, { authorize: () => true });
-    equal(invoiceLoad(request({ id: made.id }), RESPONSE).url, "", "with no tokenSecret there is no link");
+    equal(invoiceLoad(request({ id: made.id }), RESPONSE).token, "", "with no tokenSecret there is no token");
 
     assert(throws(() => invoiceLoad(request({ id: "42" }), RESPONSE)) instanceof NotFoundError, "a bad id");
     assert(throws(() => invoiceLoad(request({}), RESPONSE)) instanceof NotFoundError, "no id");
   });
 
   test("the page of a draft has Send, Delete draft and the form for its lines", () => {
-    setUp({}, { path: "/books/invoices", clientPath: "/crm/clients" });
+    setUp();
 
     const made = updateInvoiceDetails(draft().id, { notes: "Pay by bank transfer." });
-    const page = new Invoice({ data: invoiceLoad(request({ id: made.id }), RESPONSE) }).toHtml();
+    const page = shown(made.id);
     const links = hrefs(page);
 
     has(page, `Invoice ${number(made)}`);
@@ -232,26 +257,51 @@ test("pages", () => {
     hasNot(page, "Record payment");
     hasNot(page, "Copy link");
     hasNot(page, ">Print<");
-    assert(links.includes("/books/invoices"), "the eyebrow links to the list");
-    assert(links.includes(`/crm/clients/${made.clientId}`), "the client links to the client page");
+    equal(links.sort(), ["/t-app/all", `/t-app/who/${made.clientId}`], "the list and the client, both from links");
+  });
 
-    for (const link of links) {
-      assert(link.startsWith("/books/invoices") || link.startsWith("/crm/clients"), `${link} is under a path option`);
-    }
+  test("every address on the page of a sent invoice is one of its links", () => {
+    setUp();
+
+    const made = sent();
+    const page = shown(made.id);
+    const link = `https://t-app.example.test/open/${invoiceToken(made.id)}`;
+
+    equal(hrefs(page).sort(), ["/t-app/all", `/t-app/who/${made.clientId}`]);
+    has(page, `value='${link}'`);
+    equal(plain(page).split("/open/").length, 2, "the link to copy is written once, as links.pay gave it");
+    hasNot(page, "localhost");
+  });
+
+  test("an app's page writes the links where it places the template", () => {
+    setUp();
+
+    const made = sent();
+    const list = new AppInvoices({ data: invoicesLoad(request({}, { client: made.clientId }), RESPONSE) }).toHtml();
+
+    const one = new AppInvoice({
+      data: invoiceLoad(request({ id: made.id }), RESPONSE),
+      appUrl: "https://books.example.test",
+    }).toHtml();
+
+    assert(hrefs(list).includes(`/b/invoices/${made.id}`), "the list links to the invoice");
+    assert(hrefs(list).includes(`/b/clients/${made.clientId}`), "the list links to the client");
+    equal(hrefs(one).sort(), ["/b/clients/" + made.clientId, "/b/invoices"]);
+    has(one, `https://books.example.test/pay/${invoiceToken(made.id)}`);
   });
 
   test("the page of a sent invoice has Record payment, Send again, Void, Print and the link to copy", () => {
     setUp();
 
     const made = sent();
-    const page = new Invoice({ data: invoiceLoad(request({ id: made.id }), RESPONSE) }).toHtml();
+    const page = shown(made.id);
 
     has(page, "Record payment");
     has(page, "Send again");
     has(page, "Void");
     has(page, "Print");
     has(page, "Copy link");
-    has(page, `/pay/${invoiceToken(made.id)}`);
+    has(page, `https://t-app.example.test/open/${invoiceToken(made.id)}`);
     hasNot(page, "Delete draft");
     hasNot(page, "Add line");
     hasNot(page, "cannot be made void");
@@ -261,7 +311,7 @@ test("pages", () => {
     setUp({ sendInvoice: () => true });
 
     const made = sent();
-    const page = new Invoice({ data: invoiceLoad(request({ id: made.id }), RESPONSE) }).toHtml();
+    const page = shown(made.id);
 
     has(page, "Send again");
     hasNot(page, "Copy link");
@@ -275,7 +325,7 @@ test("pages", () => {
 
     pay(made.id, 5000, today);
 
-    const page = new Invoice({ data: invoiceLoad(request({ id: made.id }), RESPONSE) }).toHtml();
+    const page = shown(made.id);
 
     has(page, "This invoice has payments, so it cannot be made void.");
     has(page, "Partly paid");
@@ -289,7 +339,7 @@ test("pages", () => {
 
     pay(made.id, 175000, "2026-11-28");
 
-    const page = new Invoice({ data: invoiceLoad(request({ id: made.id }), RESPONSE) }).toHtml();
+    const page = shown(made.id);
 
     has(page, "Print");
     has(page, "Copy link");
@@ -303,7 +353,7 @@ test("pages", () => {
     setUp();
 
     const made = voidInvoice(sent().id);
-    const page = new Invoice({ data: invoiceLoad(request({ id: made.id }), RESPONSE) }).toHtml();
+    const page = shown(made.id);
 
     has(page, "Print");
     has(page, "This invoice is void.");
@@ -443,12 +493,12 @@ test("pages", () => {
 
     pay(paid.id, 175000, today);
 
-    function shown(id: string): string {
+    function opened(id: string): string {
       return new Pay({ data: payLoad(request({ token: invoiceToken(id) }), RESPONSE) }).toHtml();
     }
 
-    has(shown(paid.id), "Paid, thank you.");
-    has(shown(voided.id), "This invoice was voided.");
-    has(shown(late.id), "12 days overdue.");
+    has(opened(paid.id), "Paid, thank you.");
+    has(opened(voided.id), "This invoice was voided.");
+    has(opened(late.id), "12 days overdue.");
   });
 });

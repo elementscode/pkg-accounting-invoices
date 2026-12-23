@@ -305,7 +305,7 @@ export interface MonthInvoiced {
 /**
  * What the email of one invoice says. The `sendInvoice` hook is given it,
  * the app passes it to its own `@email` template, and `<InvoiceBody>` draws
- * it.
+ * it beside the link the app builds from `token`.
  */
 export interface InvoiceEmailData {
   /** The invoice's billing email, which the email is sent to. Null when the invoice has none. */
@@ -320,8 +320,11 @@ export interface InvoiceEmailData {
   /** One sentence: the invoice's number, the business, the amount still owed and the due day. */
   summary: string;
 
-  /** The public link of the invoice. It is absolute. */
-  url: string;
+  /**
+   * The signed token of the invoice's public page. The app joins it to its
+   * own address and route to make the link in the email.
+   */
+  token: string;
 
   /** The id of the invoice in `accountingInvoices.invoices`. */
   invoiceId: string;
@@ -334,10 +337,10 @@ export interface InvoiceEmailData {
   idempotencyKey: string;
 }
 
-/** What `sendInvoice` did: the invoice, its public link, and whether the app's hook sent its email. */
+/** What `sendInvoice` did: the invoice, the token of its public page, and whether the app's hook sent its email. */
 export interface SentInvoice {
   invoice: InvoiceWithLines;
-  url: string;
+  token: string;
   emailed: boolean;
 }
 

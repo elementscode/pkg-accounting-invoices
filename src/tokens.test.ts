@@ -1,7 +1,7 @@
 import { test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
 import { SECRET, draft, sent, setUp } from "./fixtures";
-import { findInvoiceByToken, invoiceToken, invoiceUrl } from "./tokens";
+import { findInvoiceByToken, invoiceToken } from "./tokens";
 
 /* The same token with one character of its signature changed. */
 function tampered(token: string): string {
@@ -68,16 +68,13 @@ test("public link", () => {
     equal(findInvoiceByToken(invoiceToken(made.id))?.id, made.id);
   });
 
-  test("the public link is the app's address, the pay path and the token", () => {
-    setUp({}, { appUrl: "https://books.example.test/", payPath: "/i" });
-
-    const made = sent();
-
-    equal(invoiceUrl(made.id), `https://books.example.test/i/${invoiceToken(made.id)}`);
-
+  test("a token is one path segment with no address in it, for the app to join to its route", () => {
     setUp();
 
-    equal(invoiceUrl(made.id), `http://localhost:4000/pay/${invoiceToken(made.id)}`);
+    const token = invoiceToken(sent().id);
+
+    equal(encodeURIComponent(token), token);
+    assert(!token.includes("/"), "no slash");
   });
 
   test("with no tokenSecret, a token is refused with a message that names the option", () => {
@@ -86,7 +83,6 @@ test("public link", () => {
     const id = "00000000-0000-4000-8000-000000000000";
 
     assert(throws(() => invoiceToken(id)).message.includes("tokenSecret"), "invoiceToken");
-    assert(throws(() => invoiceUrl(id)).message.includes("tokenSecret"), "invoiceUrl");
     assert(throws(() => findInvoiceByToken(`${id}.abc`)).message.includes("tokenSecret"), "findInvoiceByToken");
     equal(SECRET.length > 0, true);
   });

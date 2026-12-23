@@ -1,0 +1,34 @@
+import type { InvoiceData } from "./pages/invoice";
+import { Invoice } from "./pages/invoice/template";
+import type { InvoicesData } from "./pages/invoices";
+import { Invoices } from "./pages/invoices/template";
+
+/**
+ * The invoices page as an app's page places it, with the links written
+ * where the template is used. The tests draw it, so the form the README
+ * shows an app is one that compiles.
+ */
+<AppInvoices (data: InvoicesData)>
+  <Invoices
+    {data}
+    links={{
+      invoice: (id: string) => `/b/invoices/${id}`,
+      client: (id: string) => `/b/clients/${id}`,
+    }}
+  />
+</AppInvoices>
+
+/**
+ * The page of one invoice as an app's page places it. appUrl is what the
+ * app's route read from getAppUrl().
+ */
+<AppInvoice (data: InvoiceData, appUrl: string)>
+  <Invoice
+    {data}
+    links={{
+      invoices: "/b/invoices",
+      client: (id: string) => `/b/clients/${id}`,
+      pay: (token: string) => `${appUrl}/pay/${token}`,
+    }}
+  />
+</AppInvoice>

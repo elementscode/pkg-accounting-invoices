@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "#crypto";
-import { accountingInvoicesOptions, tokenSecret } from "./configure";
+import { tokenSecret } from "./configure";
 import { InvoiceWithLines } from "./models";
 import { findInvoice } from "./services";
 
@@ -13,8 +13,10 @@ function signature(id: string): string {
 /**
  * The token in the public link of an invoice: the invoice's id, a dot, and
  * the HMAC-SHA256 of the id with the `tokenSecret` option. Nobody without
- * the secret can make the token of another invoice. It throws while the app
- * has passed no `tokenSecret`.
+ * the secret can make the token of another invoice. The app joins it to
+ * the route it gave the public page, so the link is the app's to build:
+ * `${getAppUrl()}/pay/${invoiceToken(id)}` for a route `/pay/:token`. It
+ * throws while the app has passed no `tokenSecret`.
  *
  * @server
  */
@@ -50,16 +52,4 @@ export function findInvoiceByToken(token: string): InvoiceWithLines | null {
   catch {
     return null;
   }
-}
-
-/**
- * The absolute public link of an invoice, which a client opens without
- * signing in: the `appUrl` option, the `payPath` option and the token.
- *
- * @server
- */
-export function invoiceUrl(id: string): string {
-  const options = accountingInvoicesOptions();
-
-  return `${options.appUrl.replace(/\/+$/, "")}${options.payPath}/${invoiceToken(id)}`;
 }
