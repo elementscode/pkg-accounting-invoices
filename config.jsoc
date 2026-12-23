@@ -1,5 +1,6 @@
 {
   name: "@elements/accounting-invoices",
+  description: "Invoices a business sends to its clients: invoice lines, payments received, what each client owes by age, a page for one invoice, and a signed link a client opens without signing in.",
   version: "0.1.0",
 
   package: {

@@ -11,6 +11,415 @@ The package posts nothing to a ledger. It calls the app's `onIssued`,
 `onPaid` and `onVoided` hooks inside its own database transaction, and the
 app posts the entries there.
 
+## Integration
+
+The examples are copied from the reference app `apps/services`, which also
+installs `@elements/auth`, `@elements/accounting-ledger`,
+`@elements/work-clients`, `@elements/work-tasks` and `@elements/email`. The
+hooks below call all five.
+
+### Install
+
+```bash Terminal
+elements install @elements/accounting-invoices
+```
+
+### Config
+
+The package reads one section of the app's `config.jsoc`.
+
+```jsoc config.jsoc
+accountingInvoices: {
+  path: "/b/invoices",
+  payPath: "/pay",
+  clientPath: "/b/clients",
+  appUrl: env("APP_URL", "http://localhost:4100"),
+  currency: "USD",
+  numberPrefix: "INV-",
+  termsDays: 30,
+  tokenSecret: env("INVOICE_TOKEN_SECRET", "development-only-invoice-link-secret"),
+  business: {
+    name: "Services",
+    lines: ["100 Main Street", "Portland, OR 97205"],
+    email: "accounts@services.test",
+    phone: "(503) 555-0100",
+  },
+},
+```
+
+The section works in development as written here, because both `env()` calls
+have a second argument that is used when the variable is not set. Two keys
+need a production value. `tokenSecret` signs the link a client opens without
+signing in: set `INVOICE_TOKEN_SECRET` to a long random value that you
+generate and keep. `appUrl` is the start of that link: set `APP_URL` to the
+public address of the app, such as `https://app.example.com`. `business` is
+the sender printed at the top of every invoice.
+
+### Setup
+
+The call goes in `setup/packages.ts`, which the web server, the job worker
+and tests all run. `apps/services` casts the section to
+`AccountingInvoicesOptions`, and `numberOf` and `issuedPostingOf` are
+functions of the same file.
+
+```ts setup/packages.ts
+import config from "#config";
+import * as accountingInvoices from "@elements/accounting-invoices";
+import type { AccountingInvoicesOptions } from "@elements/accounting-invoices";
+import { invoiceNumber } from "@elements/accounting-invoices/models";
+import type { InvoiceWithLines } from "@elements/accounting-invoices/models";
+import * as ledger from "@elements/accounting-ledger";
+import * as email from "@elements/email";
+import { MessageKind, SendOutcome } from "@elements/email/models";
+import * as workClients from "@elements/work-clients";
+import * as workTasks from "@elements/work-tasks";
+import InvoiceEmail from "#app/emails/invoice";
+import { issuedPosting, paidPosting } from "#app/shared/books/postings";
+import { authorizeAccountingInvoices } from "#app/shared/guard";
+import { billToOf, today } from "#app/shared/work/invoicing";
+
+/* An invoice's number as it is printed, such as "INV-0412". */
+function numberOf(invoice: InvoiceWithLines): string {
+  return invoiceNumber(invoice.number, config.accountingInvoices.numberPrefix);
+}
+
+/* The journal entry that was posted when an invoice was issued. */
+function issuedPostingOf(invoice: InvoiceWithLines) {
+  return issuedPosting({
+    id: invoice.id,
+    number: numberOf(invoice),
+    clientName: invoice.billToName,
+    issuedOn: invoice.issuedOn ?? today(),
+    totalCents: invoice.totalCents,
+  });
+}
+
+accountingInvoices.configure(config.accountingInvoices as AccountingInvoicesOptions, {
+  authorize: authorizeAccountingInvoices,
+  billTo: (clientId) => billToOf(workClients.findClient(clientId)),
+
+  onIssued: (invoice) => {
+    ledger.post(issuedPostingOf(invoice));
+  },
+
+  onPaid: (payment, invoice) => {
+    ledger.post(
+      paidPosting({
+        id: payment.id,
+        number: numberOf(invoice),
+        clientName: invoice.billToName,
+        paidOn: payment.paidOn,
+        amountCents: payment.amountCents,
+      }),
+    );
+  },
+
+  onVoided: (invoice) => {
+    // Posting the issue entry again writes nothing and returns the id of
+    // the entry posted when the invoice was issued.
+    const issuedId = ledger.post(issuedPostingOf(invoice));
+
+    ledger.reverse(issuedId, {
+      postedOn: today(),
+      memo: `Void ${numberOf(invoice)}, ${invoice.billToName}`,
+    });
+
+    workTasks.releaseBilled(invoice.lines.map((line) => line.id));
+  },
+
+  onLineRemoved: (line) => {
+    workTasks.releaseBilled([line.id]);
+  },
+
+  sendInvoice: (data) => {
+    if (data.to === null) {
+      return false;
+    }
+
+    const sent = email.send({
+      to: data.to,
+      subject: data.subject,
+      body: new InvoiceEmail({ layout: email.layoutData(), data }),
+      kind: MessageKind.Transactional,
+      idempotencyKey: data.idempotencyKey,
+    });
+
+    // An address on the suppression list gets no mail, and the invoice's
+    // page then shows the link to copy.
+    return sent.outcome === SendOutcome.Sent || sent.outcome === SendOutcome.Duplicate;
+  },
+});
+```
+
+### Routes
+
+The package has three pages: the invoices page, the page of one invoice, and
+the public page a client opens from a signed link. Each is a page of the app,
+which holds `<html>` and the app's layout. This is the invoices page of
+`apps/services`. `shellFor`, `Shell`, `SiteLayout` and the favicon are files
+of that app. The page of one invoice is written the same way with
+`pages/invoice`, `InvoiceData` and `<Invoice {data} />`.
+
+```ts app/pages/invoices/list/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/accounting-invoices/pages/invoices";
+import { shellFor } from "#app/shared/shell";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    shell: shellFor(req),
+    data: load(req, res),
+  });
+}
+```
+
+```ehtml app/pages/invoices/list/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { InvoicesData } from "@elements/accounting-invoices/pages/invoices";
+import { Invoices } from "@elements/accounting-invoices/pages/invoices/template";
+import { Shell } from "#app/shared/site";
+import { SiteLayout } from "#app/shared/templates/site-layout";
+
+<html lang="en" class="page-invoices-list" (
+  shell: Shell = { sidebarOpen: true, userName: "" },
+  data: InvoicesData,
+)>
+  <head>
+    <title>{data.title}</title>
+    <meta name="description" content="Every invoice, its state and what is still owed.">
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <SiteLayout {shell} active="invoices">
+      <Invoices {data} />
+    </SiteLayout>
+  </body>
+</html>
+```
+
+The public page is outside the business application, in the layout of the
+public site. `currentViewer`, `Viewer`, `NOBODY` and `PublicLayout` are files
+of `apps/services`.
+
+```ts app/pages/pay/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/accounting-invoices/pages/pay";
+import { currentViewer } from "#app/shared/viewer";
+import html from "./template";
+
+/* An invoice as its client sees it, from the signed link the firm sent. No
+   sign in is needed: the package's load checks the token in the link. */
+export default function route(req: Request, res: Response) {
+  return new html({
+    viewer: currentViewer(),
+    data: load(req, res),
+  });
+}
+```
+
+```ehtml app/pages/pay/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { PayData } from "@elements/accounting-invoices/pages/pay";
+import { Pay } from "@elements/accounting-invoices/pages/pay/template";
+import { PublicLayout } from "#app/shared/templates/public-layout";
+import { NOBODY, Viewer } from "#app/shared/viewer";
+
+<html lang="en" class="page-pay" (
+  viewer: Viewer = NOBODY,
+  data: PayData,
+)>
+  <head>
+    <title>{data.title}</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <PublicLayout {viewer}>
+      <div class="page-shell pay-page">
+        <Pay {data} />
+      </div>
+    </PublicLayout>
+  </body>
+</html>
+```
+
+The routes go in `index.ts`. The invoices page is at the `path` key, the page
+of one invoice at `<path>/:id`, and the public page at `<payPath>/:token`.
+The app's middleware lets every path under `/pay/` through without a session.
+
+```ts index.ts
+import invoices from "#app/pages/invoices/list";
+import invoice from "#app/pages/invoices/invoice";
+import pay from "#app/pages/pay";
+
+app.route("/pay/:token", pay);
+app.route("/b/invoices", invoices);
+app.route("/b/invoices/:id", invoice);
+```
+
+### Menu
+
+The menu entry for the invoices page, in the form of the menu list in
+`app/shared/templates/site-layout/index.ehtml`. The page of one invoice and
+the public page have no menu entry.
+
+```ts app/shared/templates/site-layout/index.ehtml
+{ page: "invoices", label: "Invoices", href: "/b/invoices", icon: "file-text", audience: "finance" },
+```
+
+### Hooks
+
+The call under "Setup" passes every hook of the package. The files below are
+the app's files that the call imports.
+
+`authorize` decides who may take each action. The package allows an action
+only when the hook returns `true`. The app keeps one list of roles for each
+action and checks it with `requireRoles` of `@elements/auth`, which throws
+when nobody is signed in or a role is missing. `FINANCE` is
+`["staff", "finance"]`.
+
+```ts app/shared/guard.ts
+import { AccountingInvoicesAction } from "@elements/accounting-invoices/models";
+import * as auth from "@elements/auth";
+import { FINANCE } from "./access";
+
+const ACCOUNTING_INVOICES: Record<AccountingInvoicesAction, string[]> = {
+  [AccountingInvoicesAction.Read]: FINANCE,
+  [AccountingInvoicesAction.Manage]: FINANCE,
+  [AccountingInvoicesAction.Send]: FINANCE,
+  [AccountingInvoicesAction.RecordPayment]: FINANCE,
+  [AccountingInvoicesAction.Void]: FINANCE,
+};
+
+/** @server */
+export function authorizeAccountingInvoices(action: AccountingInvoicesAction): boolean {
+  auth.requireRoles(ACCOUNTING_INVOICES[action]);
+
+  return true;
+}
+```
+
+`billTo` returns the name and address an invoice is addressed to when it is
+issued. The app reads them from the client's row of `@elements/work-clients`:
+
+```ts app/shared/work/invoicing.ts
+import type { BillTo } from "@elements/accounting-invoices/models";
+import type { Client } from "@elements/work-clients/models";
+
+/** The name and address an invoice to a client is sent to. */
+export function billToOf(client: Client): BillTo {
+  return {
+    name: client.name,
+    email: client.billingEmail,
+    line1: client.addressLine1,
+    line2: client.addressLine2,
+    city: client.city,
+    region: client.region,
+    postalCode: client.postalCode,
+    country: client.country,
+  };
+}
+```
+
+`onIssued` and `onPaid` each post one journal entry to
+`@elements/accounting-ledger`, in the same database transaction as the
+invoice or the payment. Each posting names the invoice or the payment as its
+source, so posting it a second time keeps one entry. `CODES` is the app's
+list of account codes in `app/shared/books/chart.ts`.
+
+```ts app/shared/books/postings.ts
+import type { Posting } from "@elements/accounting-ledger/models";
+import { CODES } from "./chart";
+
+/** An issued invoice. Its total is an integer count of cents. */
+export interface IssuedInvoice {
+  id: string;
+
+  /** The invoice's number as it is printed, such as "INV-0412". */
+  number: string;
+  clientName: string;
+  issuedOn: string;
+  totalCents: number;
+}
+
+export function issuedPosting(invoice: IssuedInvoice): Posting {
+  return {
+    postedOn: invoice.issuedOn,
+    memo: `${invoice.number}, ${invoice.clientName}`,
+    source: "invoice",
+    sourceId: invoice.id,
+    lines: [
+      { code: CODES.receivables, debitCents: invoice.totalCents, creditCents: 0 },
+      { code: CODES.fees, debitCents: 0, creditCents: invoice.totalCents },
+    ],
+  };
+}
+
+/** A payment received against an invoice. Its amount is an integer count of cents. */
+export interface ReceivedPayment {
+  id: string;
+  number: string;
+  clientName: string;
+  paidOn: string;
+  amountCents: number;
+}
+
+export function paidPosting(payment: ReceivedPayment): Posting {
+  return {
+    postedOn: payment.paidOn,
+    memo: `Payment on ${payment.number}, ${payment.clientName}`,
+    source: "invoice.payment",
+    sourceId: payment.id,
+    lines: [
+      { code: CODES.paymentsInTransit, debitCents: payment.amountCents, creditCents: 0 },
+      { code: CODES.receivables, debitCents: 0, creditCents: payment.amountCents },
+    ],
+  };
+}
+```
+
+`onVoided` reverses the journal entry of the issue with `ledger.reverse` and
+calls `releaseBilled` of `@elements/work-tasks`, so the time the invoice
+billed is unbilled again. `onLineRemoved` releases the time of one line of a
+draft the same way.
+
+`sendInvoice` is given the data of the invoice's email and returns `true`
+when it sent the email. The app sends its own `@email` template through
+`@elements/email`: the package's `<InvoiceBody>` inside the layout of
+`@elements/email`.
+
+```ehtml app/emails/invoice/index.ehtml
+import "./style.css";
+import type { InvoiceEmailData } from "@elements/accounting-invoices/models";
+import { InvoiceBody } from "@elements/accounting-invoices/emails/invoice/template";
+import type { LayoutData } from "@elements/email/models";
+import { Layout } from "@elements/email/emails/layout/template";
+
+/**
+ * The email that sends a client an invoice: the invoices package's body
+ * inside the email package's layout. setup/packages.ts sends it from the
+ * sendInvoice hook.
+ *
+ * @email
+ */
+<html lang="en" (
+  layout: LayoutData,
+  data: InvoiceEmailData,
+)>
+  <head>
+    <title>{data.subject}</title>
+  </head>
+  <body class="email invoice">
+    <Layout data={layout}>
+      <InvoiceBody {data} />
+    </Layout>
+  </body>
+</html>
+```
+
 ## Tables
 
 The tables are in the `accountingInvoices` Postgres schema. The build applies
@@ -55,7 +464,7 @@ invoice whose payments reach its total is `paid`, one with a balance whose
 1 to 30 days late is `days1to30`, 31 to 60 is `days31to60`, and 61 or more is
 `over60`.
 
-## What the Database Refuses
+## Constraints
 
 Check constraints and three triggers hold the rules, so a write that skips
 the package's functions is refused as well.
@@ -75,7 +484,7 @@ the package's functions is refused as well.
   take the invoice's payments over its total. The package never changes or
   deletes a payment, and an invoice with a payment cannot be deleted.
 
-## configure
+## Configuration
 
 Call `configure` in the app's `setup/packages.ts`.
 
@@ -110,7 +519,7 @@ does. The package waits for every hook. Each `on` hook is called inside the
 package's `db.tx()`, so the hook's writes commit with the package's write,
 and a throw or a rejected promise rolls back both.
 
-## Actions
+## Permissions
 
 `authorize` is given one member of `AccountingInvoicesAction`.
 
@@ -125,7 +534,7 @@ and a throw or a rejected promise rolls back both.
 The `load` of the `pay` page does not call `authorize`. A client is not
 signed in, and the signed token in the path is the permission.
 
-## Functions
+## API
 
 Every function is exported from `@elements/accounting-invoices`. The types
 and the pure functions are also exported from
@@ -133,7 +542,8 @@ and the pure functions are also exported from
 
 The functions under "Writes" and "Reads" do not call `authorize`, so the
 app's hooks, its seed and its own pages can call them. The functions under
-"Functions the Pages Call" are `@rpc` functions and call `authorize` first.
+"RPC" are `@rpc` functions, which the package's pages call, and each calls
+`authorize` first.
 
 ### Writes
 
@@ -199,7 +609,7 @@ app's hooks, its seed and its own pages can call them. The functions under
 - `paymentsBetween(fromOn: string, toOn: string): Payment[]` lists the
   payments of a range of days, the oldest first.
 
-### Pure Functions
+### Helpers
 
 - `invoiceNumber(number: number, prefix: string): string` gives `"INV-0042"`.
 - `invoiceState(invoice: Invoice, today: string): InvoiceState` and
@@ -223,7 +633,7 @@ app's hooks, its seed and its own pages can call them. The functions under
   `paymentMethodName(method: PaymentMethod): string` and
   `parseCents(text: string): number | null`.
 
-### Functions the Pages Call
+### RPC
 
 - `saveLine(invoiceId: string, line: NewLine & { id?: string }): InvoiceWithLines`
   adds a line, or with an `id` changes that line.
@@ -238,7 +648,7 @@ app's hooks, its seed and its own pages can call them. The functions under
 - `addPayment(input: NewPayment): InvoiceWithLines`.
 - `voidSentInvoice(id: string): InvoiceWithLines`.
 
-### The Invoice Email
+## Emails
 
 The package writes what the email of an invoice says, and the app sends it.
 The `sendInvoice` hook is given an `InvoiceEmailData`:
@@ -265,48 +675,8 @@ the summary and the link. It has no `<html>`. The link has the class
 styles.
 
 The app writes the `@email` template, with its own layout around
-`<InvoiceBody>`:
-
-```ehtml app/emails/invoice/index.ehtml
-import "./style.css";
-import type { InvoiceEmailData } from "@elements/accounting-invoices/models";
-import { InvoiceBody } from "@elements/accounting-invoices/emails/invoice/template";
-
-/** @email */
-<html lang="en" (
-  data: InvoiceEmailData,
-)>
-  <head>
-    <title>{data.subject}</title>
-  </head>
-  <body class="email">
-    <div class="email-wrap">
-      <InvoiceBody {data} />
-    </div>
-  </body>
-</html>
-```
-
-The app sends that template from the hook, and returns whether it sent:
-
-```ts setup/packages.ts
-import { email } from "@elements/app";
-import InvoiceEmail from "#app/emails/invoice";
-
-sendInvoice: (data) => {
-  if (data.to === null) {
-    return false;
-  }
-
-  email({
-    to: data.to,
-    subject: data.subject,
-    body: new InvoiceEmail({ data }),
-  });
-
-  return true;
-},
-```
+`<InvoiceBody>`, sends it from the `sendInvoice` hook, and returns whether it
+sent. "Integration" at the top of this page has both files.
 
 ## Pages
 
@@ -344,8 +714,8 @@ has a payment. A paid invoice has Print, and a void invoice has Print. The
 public link is shown with a Copy link button on a sent or paid invoice when
 the app passed no `sendInvoice` hook, and after Send on this page.
 
-Route the `pay` page outside the app's sign-in and without the app's layout.
-It shows the invoice, what is due and a Print button. It has no payment form.
+Route the `pay` page outside the app's sign-in, in the layout of the app's
+public pages and not the layout of its signed-in pages. It shows the invoice, what is due and a Print button. It has no payment form.
 Write how to pay in the invoice's `notes`, which the invoice prints.
 
 One smaller template is exported for an app's own pages:
@@ -359,151 +729,3 @@ print rules: on paper, every element that is not the invoice, not inside it
 and not around it is removed, and every element around it becomes a plain
 block. An app's sidebar and header are not printed, and the app adds no class
 for that. The sheet prints black on white in dark mode too.
-
-## Wiring
-
-```jsoc
-// config.jsoc
-accountingInvoices: {
-  path: "/invoices",
-  payPath: "/pay",
-  clientPath: "/clients",
-  appUrl: env("APP_URL", "http://localhost:4000"),
-  currency: "USD",
-  numberPrefix: "INV-",
-  termsDays: 30,
-  tokenSecret: env("INVOICE_TOKEN_SECRET", ""),
-  business: {
-    name: "Harbor Ledger Studio",
-    lines: ["18 Quay Street", "Portland, ME 04101"],
-    email: "billing@harborledger.test",
-  },
-},
-```
-
-The example posts to `@elements/accounting-ledger`. Account 1010 is the bank, 1200 is
-accounts receivable and 4000 is revenue. Each posting names the invoice or
-the payment as its source, so posting it a second time keeps one entry.
-
-```ts
-// setup/packages.ts
-import config from "#config";
-import * as invoices from "@elements/accounting-invoices";
-import { AccountingInvoicesAction } from "@elements/accounting-invoices";
-import * as ledger from "@elements/accounting-ledger";
-import { clientBillTo } from "#app/shared/clients";
-import { requireRole } from "#app/shared/guard";
-
-invoices.configure(config.accountingInvoices, {
-  // Returns true to allow the action. requireRole throws when the signed-in
-  // person does not have the role.
-  authorize: (action) => {
-    switch (action) {
-      case AccountingInvoicesAction.Read:
-        requireRole("staff");
-
-        return true;
-
-      default:
-        requireRole("bookkeeper");
-
-        return true;
-    }
-  },
-
-  billTo: (clientId) => clientBillTo(clientId),
-
-  // Issue: debit accounts receivable, credit revenue.
-  onIssued: (invoice) => {
-    ledger.post({
-      postedOn: invoice.issuedOn ?? invoices.todayOn(),
-      memo: `Invoice ${invoices.invoiceNumber(invoice.number, "INV-")} to ${invoice.billToName}`,
-      source: "invoice",
-      sourceId: invoice.id,
-      lines: [
-        { code: "1200", debitCents: invoice.totalCents, creditCents: 0 },
-        { code: "4000", debitCents: 0, creditCents: invoice.totalCents },
-      ],
-    });
-  },
-
-  // Payment: debit the bank, credit accounts receivable.
-  onPaid: (payment, invoice) => {
-    ledger.post({
-      postedOn: payment.paidOn,
-      memo: `Payment on invoice ${invoices.invoiceNumber(invoice.number, "INV-")}`,
-      source: "invoice.payment",
-      sourceId: payment.id,
-      lines: [
-        { code: "1010", debitCents: payment.amountCents, creditCents: 0 },
-        { code: "1200", debitCents: 0, creditCents: payment.amountCents },
-      ],
-    });
-  },
-
-  // Void: the entry of the issue with its sides swapped.
-  onVoided: (invoice) => {
-    ledger.post({
-      postedOn: invoices.todayOn(),
-      memo: `Void invoice ${invoices.invoiceNumber(invoice.number, "INV-")}`,
-      source: "invoice.void",
-      sourceId: invoice.id,
-      lines: [
-        { code: "4000", debitCents: invoice.totalCents, creditCents: 0 },
-        { code: "1200", debitCents: 0, creditCents: invoice.totalCents },
-      ],
-    });
-  },
-});
-```
-
-`clientBillTo` and `requireRole` are the app's own functions. A throw in
-`ledger.post`, such as a missing account, rolls the issue, the payment or the
-void back with it.
-
-```ts
-// app/pages/invoices/invoice/index.ts
-import { Request, Response } from "@elements/app";
-import load from "@elements/accounting-invoices/pages/invoice";
-import html from "./template";
-
-export default function route(req: Request, res: Response) {
-  return new html({
-    data: load(req, res),
-  });
-}
-```
-
-```ehtml
-// app/pages/invoices/invoice/template.ehtml
-import type { InvoiceData } from "@elements/accounting-invoices/pages/invoice";
-import { Invoice } from "@elements/accounting-invoices/pages/invoice/template";
-import { SiteLayout } from "#app/shared/templates/site-layout";
-
-<html lang="en" (
-  data: InvoiceData,
-)>
-  <head>
-    <title>{data.title}</title>
-  </head>
-  <body>
-    <SiteLayout>
-      <Invoice {data} />
-    </SiteLayout>
-  </body>
-</html>
-```
-
-```ts
-// index.ts
-import invoices from "#app/pages/invoices/invoices";
-import invoice from "#app/pages/invoices/invoice";
-import pay from "#app/pages/invoices/pay";
-
-app.route("/invoices", invoices);
-app.route("/invoices/:id", invoice);
-app.route("/pay/:token", pay);
-```
-
-The `pay` wrapper is the same two files with `load` and `<Pay>` from
-`@elements/accounting-invoices/pages/pay`, and with no layout around `<Pay>`.
