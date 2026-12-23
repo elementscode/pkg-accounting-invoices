@@ -61,6 +61,14 @@
     flex: 0 1 8rem;
   }
 
+  /* A date field shows a full date and the calendar button in every
+     locale's format, so it never shrinks below that. */
+  .accounting-invoices-editor-form .is-date {
+    flex: 0 0 auto;
+    width: 12rem;
+    max-width: 100%;
+  }
+
   .accounting-invoices-editor-error {
     margin: 0;
     color: var(--danger-ink);

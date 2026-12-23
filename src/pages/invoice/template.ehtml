@@ -546,7 +546,7 @@ function onSaveDetails(page: InvoicePage): void {
           <form class="accounting-invoices-editor-form" onsubmit={() => onSaveDetails(page)}>
             <Field
               label="Due"
-              class="is-number"
+              class="is-date"
               description="Empty uses the usual terms."
               reserveError={false}
             >
