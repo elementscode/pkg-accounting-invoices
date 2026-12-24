@@ -3,6 +3,9 @@
   description: "Invoices for a business that bills its clients. It records payments, shows what each client still owes, and gives each invoice a private link for the client.",
   keywords: ["accounts receivable", "receivables", "aging report", "unpaid", "overdue", "get paid"],
   version: "0.1.0",
+  engines: {
+    elements: ">=0.39.0-0",
+  },
 
   package: {
     peerDependencies: {
