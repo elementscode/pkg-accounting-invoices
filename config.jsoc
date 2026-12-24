@@ -1,6 +1,6 @@
 {
   name: "@elements/accounting-invoices",
-  description: "Invoicing for a business that bills clients: the invoices it sends, their lines, what each client has paid and owes by age, a page for one invoice, and a link a client opens to read an invoice.",
+  description: "Invoices for a business that bills its clients. It records payments, shows what each client still owes, and gives each invoice a private link for the client.",
   keywords: ["accounts receivable", "receivables", "aging report", "unpaid", "overdue", "get paid"],
   version: "0.1.0",
 
