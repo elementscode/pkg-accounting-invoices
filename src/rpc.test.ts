@@ -1,7 +1,15 @@
-import { NotFoundError, test, assert, equal, throws } from "@elements/app";
+import { ForbiddenError, NotFoundError, test, assert, equal, throws } from "@elements/app";
 import { LINES, draft, setUp } from "./fixtures";
-import { Line, NewLine, NewPayment, PaymentMethod } from "./models";
-import { addPayment, deleteLine, saveInvoiceDetails, saveLine, sendInvoice } from "./rpc";
+import { AccountingInvoicesAction, Line, NewLine, NewPayment, PaymentMethod } from "./models";
+import {
+  addPayment,
+  deleteDraft,
+  deleteLine,
+  saveInvoiceDetails,
+  saveLine,
+  sendInvoice,
+  voidSentInvoice,
+} from "./rpc";
 import { findInvoice } from "./services";
 
 /* What a browser can send in place of a line: the three fields the page
@@ -85,6 +93,47 @@ test("rpc", () => {
     equal(now.lines.length, 2);
     equal([now.lines[0].description, now.lines[0].quantity], [line.description, line.quantity]);
     equal(removed.length, 0);
+  });
+
+  test("an rpc that returns the invoice asks Read first: without Read it refuses and writes nothing", () => {
+    setUp();
+
+    const made = draft(LINES);
+    const issued = sendInvoice(draft(LINES).id).invoice;
+    const emptied = draft(LINES);
+
+    const stored = () => {
+      const draftNow = findInvoice(made.id);
+      const sentNow = findInvoice(issued.id);
+
+      return [draftNow.status, draftNow.notes, draftNow.lines.length, sentNow.status, sentNow.payments.length];
+    };
+
+    const before = stored();
+
+    // A user who may do everything but read the invoices.
+    setUp({ authorize: (action) => action !== AccountingInvoicesAction.Read });
+
+    const calls: Record<string, () => unknown> = {
+      saveLine: () => saveLine(made.id, { description: "Design", quantity: 1, unitPriceCents: 100 }),
+      deleteLine: () => deleteLine(made.id, made.lines[0].id),
+      saveInvoiceDetails: () => saveInvoiceDetails(made.id, { notes: "Net 30." }),
+      sendInvoice: () => sendInvoice(made.id),
+      addPayment: () => addPayment({ invoiceId: issued.id, amountCents: 100, method: PaymentMethod.Check }),
+      voidSentInvoice: () => voidSentInvoice(issued.id),
+    };
+
+    for (const [name, call] of Object.entries(calls)) {
+      const err = throws(call);
+
+      assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+    }
+
+    equal(stored(), before);
+
+    // deleteDraft returns nothing, so Manage alone allows it.
+    deleteDraft(emptied.id);
+    assert(throws(() => findInvoice(emptied.id)) instanceof NotFoundError, "the draft was deleted");
   });
 
   test("saveInvoiceDetails and addPayment take only their named fields", () => {

@@ -108,6 +108,14 @@ async function refusesOnly(refused: AccountingInvoicesAction): Promise<void> {
 
       const err = throws(call);
 
+      // An rpc that returns the invoice also asks Read. deleteDraft returns nothing.
+      if (refused === AccountingInvoicesAction.Read && name !== "deleteDraft") {
+        assert(err instanceof ForbiddenError, `${name} returns the invoice, and threw ${err}`);
+        equal(err.message, "refused Read");
+
+        continue;
+      }
+
       assert(err instanceof NotFoundError, `${name} was allowed, and then threw ${err}`);
     }
   }
@@ -158,7 +166,7 @@ function stored(made: InvoiceWithLines, issued: InvoiceWithLines): unknown {
 }
 
 test("authorize", () => {
-  test("a hook that refuses Read refuses the invoices and invoice load functions and nothing else", async () => {
+  test("a hook that refuses Read refuses the two load functions and every rpc that returns the invoice", async () => {
     await refusesOnly(AccountingInvoicesAction.Read);
   });
 
@@ -334,7 +342,8 @@ test("authorize", () => {
     throws(() => addPayment({ invoiceId: NO_ID, amountCents: 100, method: PaymentMethod.Check }));
     throws(() => voidSentInvoice(NO_ID));
 
-    equal(asked, ACTIONS.length);
+    // The page asks once. Each of the four rpcs asks for its action and for Read.
+    equal(asked, 9);
   });
 
   test("the pay load function never asks the hook: a bad token is not found, with or without a hook", () => {

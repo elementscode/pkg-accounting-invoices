@@ -333,7 +333,7 @@ Every action below needs a signed-in user.
 
 | `AccountingInvoicesAction` | Functions that pass it to `authorize` |
 |---|---|
-| `Read` | The `load` of the `invoices` and `invoice` pages |
+| `Read` | The `load` of the `invoices` and `invoice` pages, and every `@rpc` function that returns the invoice, after its own action: all but `deleteDraft` |
 | `Manage` | `saveLine`, `deleteLine`, `deleteDraft`, `saveInvoiceDetails` |
 | `Send` | `sendInvoice` |
 | `RecordPayment` | `addPayment` |

@@ -41,6 +41,7 @@ function lineOfInvoice(invoiceId: string, lineId: string): void {
  */
 export function saveLine(invoiceId: string, line: NewLine & { id?: string }): InvoiceWithLines {
   authorize(AccountingInvoicesAction.Manage);
+  authorize(AccountingInvoicesAction.Read);
 
   const lineId = line.id;
 
@@ -71,6 +72,7 @@ export function saveLine(invoiceId: string, line: NewLine & { id?: string }): In
  */
 export function deleteLine(invoiceId: string, lineId: string): InvoiceWithLines {
   authorize(AccountingInvoicesAction.Manage);
+  authorize(AccountingInvoicesAction.Read);
 
   return db.tx(() => {
     lineOfInvoice(invoiceId, lineId);
@@ -100,6 +102,7 @@ export function deleteDraft(id: string): void {
  */
 export function saveInvoiceDetails(id: string, details: { dueOn?: string; notes?: string }): InvoiceWithLines {
   authorize(AccountingInvoicesAction.Manage);
+  authorize(AccountingInvoicesAction.Read);
 
   return updateInvoiceDetails(id, { dueOn: details.dueOn, notes: details.notes });
 }
@@ -116,6 +119,7 @@ export function saveInvoiceDetails(id: string, details: { dueOn?: string; notes?
  */
 export function sendInvoice(id: string): SentInvoice {
   authorize(AccountingInvoicesAction.Send);
+  authorize(AccountingInvoicesAction.Read);
 
   /* The token is made first, so an app with no tokenSecret is told before
      the invoice is issued. */
@@ -144,6 +148,7 @@ export function sendInvoice(id: string): SentInvoice {
  */
 export function addPayment(input: NewPayment): InvoiceWithLines {
   authorize(AccountingInvoicesAction.RecordPayment);
+  authorize(AccountingInvoicesAction.Read);
 
   return recordPayment({
     invoiceId: input.invoiceId,
@@ -162,6 +167,7 @@ export function addPayment(input: NewPayment): InvoiceWithLines {
  */
 export function voidSentInvoice(id: string): InvoiceWithLines {
   authorize(AccountingInvoicesAction.Void);
+  authorize(AccountingInvoicesAction.Read);
 
   return voidInvoice(id);
 }
