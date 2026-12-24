@@ -163,9 +163,9 @@ The package sends no email. Send issues the invoice and shows its link, and
 the `sendInvoice` hook emails it: Emails has the hook written with Elements'
 own `email()`, which needs no other package.
 
-The services scaffold shows this package in a full app:
-`apps/services/setup/packages.ts` and
-`apps/services/app/pages/invoices/invoice/template.ehtml`.
+`elements scaffold show services` describes the services scaffold, which uses
+this package in `setup/packages.ts` and
+`app/pages/invoices/invoice/template.ehtml`.
 
 ## Exports
 
