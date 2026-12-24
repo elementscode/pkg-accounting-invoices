@@ -1,12 +1,13 @@
 import { ForbiddenError, NotFoundError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
-import { BUSINESS, LINES, SECRET, draft, sent, setUp } from "./fixtures";
+import { BUSINESS, LINES, SECRET, draft, newClientId, sent, setUp } from "./fixtures";
 import { InvoiceWithLines, PaymentMethod } from "./models";
 import invoiceLoad from "./pages/invoice";
 import invoicesLoad from "./pages/invoices";
 import payLoad from "./pages/pay";
+import { Pay } from "./pages/pay/template";
 import * as rpc from "./rpc";
-import { findInvoice } from "./services";
+import { findInvoice, recordPayment } from "./services";
 import { invoiceToken } from "./tokens";
 
 const RESPONSE = {} as unknown as Response;
@@ -137,5 +138,61 @@ test("nobody signed in", () => {
     assert(throws(() => payLoad(request({ token: `${issued.id}.` }), RESPONSE)) instanceof NotFoundError, "no signature");
     assert(throws(() => payLoad(request({}), RESPONSE)) instanceof NotFoundError, "no token");
     equal(asked, 0);
+  });
+
+  test("the public page is given the fields its sheet prints, and no staff note, client id or line source", () => {
+    setUp();
+
+    const clientId = newClientId();
+    const issued = sent("2026-11-02", undefined, clientId);
+
+    recordPayment({
+      invoiceId: issued.id,
+      amountCents: 5000,
+      paidOn: "2026-11-20",
+      method: PaymentMethod.Check,
+      note: "Staff only: client disputes the rest",
+    });
+
+    const stored = findInvoice(issued.id);
+    const data = payLoad(request({ token: invoiceToken(issued.id) }), RESPONSE);
+    const sentToBrowser = JSON.stringify(data);
+
+    for (const secret of ["Staff only", clientId, "task-1", stored.lines[0].id, stored.payments[0].id]) {
+      assert(!sentToBrowser.includes(secret), `the page's data has ${secret}`);
+    }
+
+    equal(Object.keys(data.invoice).sort(), [
+      "balanceCents",
+      "billToCity",
+      "billToCountry",
+      "billToEmail",
+      "billToLine1",
+      "billToLine2",
+      "billToName",
+      "billToPostalCode",
+      "billToRegion",
+      "currency",
+      "dueOn",
+      "issuedOn",
+      "lines",
+      "notes",
+      "number",
+      "paidCents",
+      "paidOn",
+      "payments",
+      "status",
+      "totalCents",
+    ]);
+    equal(Object.keys(data.invoice.lines[0]).sort(), ["amountCents", "description", "position", "quantity", "unitPriceCents"]);
+    equal(Object.keys(data.invoice.payments[0]).sort(), ["amountCents", "method", "paidOn"]);
+
+    // The page still draws the whole sheet from it.
+    const page = new Pay({ data }).toHtml();
+
+    assert(page.includes("Design review"), "a line");
+    assert(page.includes("Payment, Nov 20, 2026, check"), "the payment");
+    assert(page.includes("$1,700.00"), "the balance");
+    assert(!page.includes("Staff only"), "no staff note");
   });
 });

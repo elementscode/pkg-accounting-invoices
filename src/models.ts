@@ -217,6 +217,85 @@ export interface InvoiceWithLines extends Invoice {
   payments: Payment[];
 }
 
+/** The parts of an invoice its state is worked out from. An Invoice is one. */
+export type InvoiceAmounts = Pick<Invoice, "status" | "balanceCents" | "paidCents" | "dueOn">;
+
+/** The parts of a line that an invoice's sheet prints. */
+export type PrintedLine = Pick<Line, "position" | "description" | "quantity" | "unitPriceCents" | "amountCents">;
+
+/** The parts of a payment that an invoice's sheet prints. */
+export type PrintedPayment = Pick<Payment, "paidOn" | "amountCents" | "method">;
+
+/**
+ * An invoice as its sheet prints it, and nothing else of the row: its
+ * number, who it bills, its days, its state, its amounts and its notes,
+ * with the printed parts of its lines and payments. The public page of an
+ * invoice is given this. An InvoiceWithLines is one too.
+ */
+export interface PrintedInvoice extends Pick<
+  Invoice,
+  | "number"
+  | "billToName"
+  | "billToEmail"
+  | "billToLine1"
+  | "billToLine2"
+  | "billToCity"
+  | "billToRegion"
+  | "billToPostalCode"
+  | "billToCountry"
+  | "issuedOn"
+  | "dueOn"
+  | "status"
+  | "currency"
+  | "notes"
+  | "totalCents"
+  | "paidCents"
+  | "balanceCents"
+  | "paidOn"
+> {
+  lines: PrintedLine[];
+  payments: PrintedPayment[];
+}
+
+/**
+ * The printed parts of an invoice, each field copied by name. A payment's
+ * note, the client's id, a line's source and every row id stay behind.
+ */
+export function printedInvoice(invoice: InvoiceWithLines): PrintedInvoice {
+  return {
+    number: invoice.number,
+    billToName: invoice.billToName,
+    billToEmail: invoice.billToEmail,
+    billToLine1: invoice.billToLine1,
+    billToLine2: invoice.billToLine2,
+    billToCity: invoice.billToCity,
+    billToRegion: invoice.billToRegion,
+    billToPostalCode: invoice.billToPostalCode,
+    billToCountry: invoice.billToCountry,
+    issuedOn: invoice.issuedOn,
+    dueOn: invoice.dueOn,
+    status: invoice.status,
+    currency: invoice.currency,
+    notes: invoice.notes,
+    totalCents: invoice.totalCents,
+    paidCents: invoice.paidCents,
+    balanceCents: invoice.balanceCents,
+    paidOn: invoice.paidOn,
+    lines: invoice.lines.map((line) => {
+      return {
+        position: line.position,
+        description: line.description,
+        quantity: line.quantity,
+        unitPriceCents: line.unitPriceCents,
+        amountCents: line.amountCents,
+      };
+    }),
+    payments: invoice.payments.map((payment) => {
+      return { paidOn: payment.paidOn, amountCents: payment.amountCents, method: payment.method };
+    }),
+  };
+}
+
 /** What a new invoice is made from. With no currency it takes the `currency` option. */
 export interface NewInvoice {
   clientId: string;
@@ -393,7 +472,7 @@ export function invoiceNumber(number: number, prefix: string): string {
  * The state of an invoice on the day `today`. This one function decides it
  * for every page and every number in the package.
  */
-export function invoiceState(invoice: Invoice, today: string): InvoiceState {
+export function invoiceState(invoice: InvoiceAmounts, today: string): InvoiceState {
   if (invoice.status === InvoiceStatus.Draft) {
     return InvoiceState.Draft;
   }
@@ -495,7 +574,7 @@ export function receivablesOf(invoices: Invoice[], today: string): Receivables {
 }
 
 /** The bill-to columns of an invoice as one object. */
-export function billToOf(invoice: Invoice): BillTo {
+export function billToOf(invoice: Pick<PrintedInvoice, `billTo${string}` & keyof PrintedInvoice>): BillTo {
   return {
     name: invoice.billToName,
     email: invoice.billToEmail,
@@ -599,7 +678,7 @@ export function agingBucketName(bucket: AgingBucket): string {
  * The words for an invoice's state on the day `today`. An overdue invoice
  * says how late it is: "12 days overdue".
  */
-export function invoiceStateName(invoice: Invoice, today: string): string {
+export function invoiceStateName(invoice: InvoiceAmounts, today: string): string {
   switch (invoiceState(invoice, today)) {
     case InvoiceState.Draft:
       return "Draft";
@@ -621,7 +700,7 @@ export function invoiceStateName(invoice: Invoice, today: string): string {
   }
 }
 
-function overdueWords(invoice: Invoice, today: string): string {
+function overdueWords(invoice: InvoiceAmounts, today: string): string {
   const late = invoice.dueOn === null ? 0 : daysOverdue(invoice.dueOn, today);
 
   if (late === 1) {

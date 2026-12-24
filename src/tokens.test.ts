@@ -119,7 +119,7 @@ test("public link", () => {
 
       equal(findInvoiceByToken(forged), null);
       assert(throws(() => payLoad(request(forged), RESPONSE)) instanceof NotFoundError, "the pay page is not found");
-      equal(payLoad(request(invoiceToken(made.id)), RESPONSE).invoice.id, made.id);
+      equal(payLoad(request(invoiceToken(made.id)), RESPONSE).invoice.number, made.number);
     }
   });
 });

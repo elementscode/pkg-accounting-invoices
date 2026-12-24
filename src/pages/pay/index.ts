@@ -1,6 +1,6 @@
 import { NotFoundError, Request, Response } from "@elements/app";
 import { accountingInvoicesOptions } from "../../configure";
-import { Business, InvoiceStatus, InvoiceWithLines, invoiceNumber, todayOn } from "../../models";
+import { Business, InvoiceStatus, PrintedInvoice, invoiceNumber, printedInvoice, todayOn } from "../../models";
 import { findInvoiceByToken } from "../../tokens";
 
 /**
@@ -12,7 +12,9 @@ export interface PayData {
   numberPrefix: string;
   today: string;
   business: Business;
-  invoice: InvoiceWithLines;
+
+  /** The invoice as its sheet prints it. No id, client id, line source or payment note is in it. */
+  invoice: PrintedInvoice;
 }
 
 /**
@@ -39,7 +41,12 @@ export default function load(req: Request, res: Response): PayData {
     title: `Invoice ${invoiceNumber(invoice.number, options.numberPrefix)} from ${options.business.name}`,
     numberPrefix: options.numberPrefix,
     today: todayOn(),
-    business: options.business,
-    invoice,
+    business: {
+      name: options.business.name,
+      lines: options.business.lines,
+      email: options.business.email,
+      phone: options.business.phone,
+    },
+    invoice: printedInvoice(invoice),
   };
 }

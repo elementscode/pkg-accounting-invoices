@@ -3,9 +3,9 @@ import {
   Business,
   InvoiceState,
   InvoiceStatus,
-  InvoiceWithLines,
-  Line,
-  Payment,
+  PrintedInvoice,
+  PrintedLine,
+  PrintedPayment,
   addressLines,
   billToOf,
   formatDay,
@@ -18,7 +18,7 @@ import {
 } from "../../models";
 
 /* The currency the amounts are written in: the one passed, or the invoice's. */
-function money(cents: number, invoice: InvoiceWithLines, currency: string): string {
+function money(cents: number, invoice: PrintedInvoice, currency: string): string {
   return formatMoney(cents, currency === "" ? invoice.currency : currency);
 }
 
@@ -33,7 +33,7 @@ function dayOrNone(day: string | null, none: string): string {
 
 /* The due day of the sheet. A draft with no due day states the terms it
    will be sent with, which is the day send gives it. */
-function dueWords(invoice: InvoiceWithLines, termsDays: number): string {
+function dueWords(invoice: PrintedInvoice, termsDays: number): string {
   if (invoice.dueOn !== null) {
     return formatDay(invoice.dueOn);
   }
@@ -47,13 +47,13 @@ function dueWords(invoice: InvoiceWithLines, termsDays: number): string {
 
 /* What the sheet asks for. A draft owes nothing until it is sent, and its
    sheet shows what it will ask for then: its total. */
-function dueCents(invoice: InvoiceWithLines): number {
+function dueCents(invoice: PrintedInvoice): number {
   return invoice.status === InvoiceStatus.Draft ? invoice.totalCents : invoice.balanceCents;
 }
 
 /* The words stamped on the invoice: Draft, Void, Paid with its day, or how
    late it is. An invoice that is sent and not late has no stamp. */
-function mark(invoice: InvoiceWithLines, today: string): string {
+function mark(invoice: PrintedInvoice, today: string): string {
   const state = invoiceState(invoice, today);
 
   if (state === InvoiceState.Open || state === InvoiceState.PartlyPaid) {
@@ -68,11 +68,11 @@ function mark(invoice: InvoiceWithLines, today: string): string {
 }
 
 /* The quantity and the rate of a line on one line, for a narrow sheet. */
-function detail(line: Line, invoice: InvoiceWithLines, currency: string): string {
+function detail(line: PrintedLine,invoice: PrintedInvoice, currency: string): string {
   return `${formatQuantity(line.quantity)} × ${money(line.unitPriceCents, invoice, currency)}`;
 }
 
-function paymentLabel(payment: Payment): string {
+function paymentLabel(payment: PrintedPayment): string {
   return `Payment, ${formatDay(payment.paidOn)}, ${paymentMethodName(payment.method).toLowerCase()}`;
 }
 
@@ -87,7 +87,7 @@ function paymentLabel(payment: Payment): string {
  * which its sheet states in place of a day.
  */
 <InvoiceDocument (
-  invoice: InvoiceWithLines,
+  invoice: PrintedInvoice,
   business: Business,
   today: string,
   numberPrefix: string = "INV-",

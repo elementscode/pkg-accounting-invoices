@@ -192,6 +192,7 @@ The package awaits each hook. Each `on` hook runs inside the package's
 |---|---|
 | `Invoice` | `id`, the columns of `invoices` under Tables (`number` is 42, printed `INV-0042`), and the computed `totalCents`, `paidCents`, `balanceCents` (what a sent invoice still owes, 0 on a draft and on a void invoice) and `paidOn`. |
 | `InvoiceWithLines` | An `Invoice` with `lines: Line[]` and `payments: Payment[]`. |
+| `PrintedInvoice` | The fields of an invoice that its sheet prints: the number, the bill-to, the days, the status, the amounts and the notes, with each line's description, quantity and amounts and each payment's day, amount and method. `printedInvoice(invoice)` returns it, and the `pay` page's `data.invoice` is one. |
 | `Line`, `Payment` | `id` and the columns of the row under Tables. |
 | `BillTo` | `{ name, email, line1, line2, city, region, postalCode, country }`, each but `name` a string or null. |
 

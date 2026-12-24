@@ -522,7 +522,7 @@ test("pages", () => {
 
     const data = payLoad(request({ token: invoiceToken(made.id) }), RESPONSE);
 
-    equal(data.invoice.id, made.id);
+    equal(data.invoice.number, made.number);
     equal(data.invoice.lines.length, 2);
     equal(data.title, `Invoice ${number(made, "HL-")} from Harbor Ledger Studio`);
     equal(data.business, BUSINESS);
