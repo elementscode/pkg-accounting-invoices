@@ -576,6 +576,16 @@ function onSaveDetails(page: InvoicePage): void {
  * details are saved. A page that shows something beside the invoice, such
  * as what it posted to the books, reads that again there.
  */
+/* What the line under the title says of the money. Nothing is due on a
+   draft, so a draft states its total alone. */
+function amountWords(page: InvoicePage, data: InvoiceData): string {
+  if (isDraft(page, data)) {
+    return money(page.invoice.totalCents, page);
+  }
+
+  return `${money(page.invoice.balanceCents, page)} due of ${money(page.invoice.totalCents, page)}`;
+}
+
 <InvoiceEditor (
   data: InvoiceData,
   links: InvoiceLinks,
@@ -589,7 +599,7 @@ function onSaveDetails(page: InvoicePage): void {
       <p slot="description">
         <a e:if={links.client !== null} href={links.client(page.invoice.clientId)}>{page.invoice.billToName}</a>
         <span e:else>{page.invoice.billToName}</span>,
-        {money(page.invoice.balanceCents, page)} due of {money(page.invoice.totalCents, page)}
+        {amountWords(page, data)}
       </p>
     </PageHeader>
 
@@ -693,12 +703,9 @@ function onSaveDetails(page: InvoicePage): void {
                 </Field>
               </FormRow>
 
-              <p class="accounting-invoices-form-error" role="alert">{page.lineError}</p>
-
               <Button
                 slot="footer"
                 type="submit"
-                variant="primary"
                 class="accounting-invoices-line-save"
                 loading={page.busy === "line"}
               >
@@ -712,6 +719,7 @@ function onSaveDetails(page: InvoicePage): void {
               >
                 Cancel
               </Button>
+              <p slot="footer" class="accounting-invoices-form-error" role="alert">{page.lineError}</p>
             </FormSection>
           </form>
 

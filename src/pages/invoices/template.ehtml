@@ -216,7 +216,6 @@ function tabValue(state: InvoiceTab): string {
 )>
   <div class="accounting-invoices-list stack is-xl">
     <PageHeader
-      label="Accounting"
       title={data.title}
       description="What clients owe, and every invoice sent to them."
     >
@@ -254,7 +253,13 @@ function tabValue(state: InvoiceTab): string {
       filteredTitle="No invoices match."
       filteredDescription="Remove a filter, or look at every invoice."
     >
-      <Toolbar slot="toolbar" role="group" label="The filters that are set" summary={count(data.total)}>
+      <Toolbar
+        e:if={chips(data).length > 0}
+        slot="toolbar"
+        role="group"
+        label="The filters that are set"
+        summary={count(data.total)}
+      >
         <BadgeLink
           e:for={chip of chips(data)}
           href={chip.href}

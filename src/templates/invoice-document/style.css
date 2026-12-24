@@ -20,7 +20,6 @@
     background: var(--bg-elevated);
     border: 1px solid var(--rule);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-md);
   }
 
   .accounting-invoices-document-sheet p,
