@@ -1,4 +1,4 @@
-import { ValidationError } from "@elements/app";
+import { NotFoundError, ValidationError, db } from "@elements/app";
 import { accountingInvoicesOptions, askToSend, authorize } from "./configure";
 import { invoiceEmailData } from "./email";
 import {
@@ -23,36 +23,61 @@ import {
 } from "./services";
 import { invoiceToken } from "./tokens";
 
+/* Throws a NotFoundError unless the stored invoice has a line with the id. */
+function lineOfInvoice(invoiceId: string, lineId: string): void {
+  if (!findInvoice(invoiceId).lines.some((line) => line.id === lineId)) {
+    throw new NotFoundError("No line has that id.");
+  }
+}
+
 /**
- * Adds a line to a draft, or with an `id` changes that line, and returns
- * the invoice.
+ * Adds a line to a draft, or with an `id` changes that line of the draft,
+ * and returns the invoice. It takes the description, the quantity and the
+ * unit price from `line` and nothing else: a line's `source` and `sourceId`
+ * are set by the app's own code, with `addLine` or `createInvoice`. A line
+ * of another invoice is not found.
  *
  * @rpc
  */
 export function saveLine(invoiceId: string, line: NewLine & { id?: string }): InvoiceWithLines {
   authorize(AccountingInvoicesAction.Manage);
 
-  if (line.id === undefined) {
-    addLine(invoiceId, line);
-  }
-  else {
-    updateLine(line.id, line);
-  }
+  const lineId = line.id;
 
-  return findInvoice(invoiceId);
+  const typed = {
+    description: line.description,
+    quantity: line.quantity,
+    unitPriceCents: line.unitPriceCents,
+  };
+
+  return db.tx(() => {
+    if (lineId === undefined) {
+      addLine(invoiceId, typed);
+    }
+    else {
+      lineOfInvoice(invoiceId, lineId);
+      updateLine(lineId, typed);
+    }
+
+    return findInvoice(invoiceId);
+  });
 }
 
 /**
- * Removes a line from a draft and returns the invoice.
+ * Removes a line from a draft and returns the invoice. A line of another
+ * invoice is not found.
  *
  * @rpc
  */
 export function deleteLine(invoiceId: string, lineId: string): InvoiceWithLines {
   authorize(AccountingInvoicesAction.Manage);
 
-  removeLine(lineId);
+  return db.tx(() => {
+    lineOfInvoice(invoiceId, lineId);
+    removeLine(lineId);
 
-  return findInvoice(invoiceId);
+    return findInvoice(invoiceId);
+  });
 }
 
 /**
@@ -76,7 +101,7 @@ export function deleteDraft(id: string): void {
 export function saveInvoiceDetails(id: string, details: { dueOn?: string; notes?: string }): InvoiceWithLines {
   authorize(AccountingInvoicesAction.Manage);
 
-  return updateInvoiceDetails(id, details);
+  return updateInvoiceDetails(id, { dueOn: details.dueOn, notes: details.notes });
 }
 
 /**
@@ -120,7 +145,13 @@ export function sendInvoice(id: string): SentInvoice {
 export function addPayment(input: NewPayment): InvoiceWithLines {
   authorize(AccountingInvoicesAction.RecordPayment);
 
-  return recordPayment(input);
+  return recordPayment({
+    invoiceId: input.invoiceId,
+    amountCents: input.amountCents,
+    method: input.method,
+    paidOn: input.paidOn,
+    note: input.note,
+  });
 }
 
 /**

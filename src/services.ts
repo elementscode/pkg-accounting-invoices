@@ -47,7 +47,7 @@ const CURRENCY = /^[A-Z]{3}$/;
 /* What a person typed in an optional field, or null when it is empty. The
    database stores null and never ''. */
 function given(text: string | null | undefined): string | null {
-  const trimmed = (text ?? "").trim();
+  const trimmed = typeof text === "string" ? text.trim() : "";
 
   return trimmed === "" ? null : trimmed;
 }
@@ -501,7 +501,7 @@ export function paymentsBetween(fromOn: string, toOn: string): Payment[] {
 /* A line has a description, a quantity above zero with two decimals at
    most, and a unit price of whole cents. */
 function checkLine(line: NewLine): void {
-  if (line.description.trim() === "") {
+  if (typeof line.description !== "string" || line.description.trim() === "") {
     throw new ValidationError("Give the line a description.");
   }
 

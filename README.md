@@ -304,7 +304,7 @@ below is a `string`.
 
 | `@rpc` function | Result | Access |
 |---|---|---|
-| `saveLine(invoiceId, line: NewLine & { id?: string }): InvoiceWithLines`, `deleteLine(invoiceId, lineId): InvoiceWithLines` | Add, change or remove a line of a draft. | checks access itself |
+| `saveLine(invoiceId, line: NewLine & { id?: string }): InvoiceWithLines`, `deleteLine(invoiceId, lineId): InvoiceWithLines` | Add, change or remove a line of a draft. `saveLine` stores the line's `description`, `quantity` and `unitPriceCents`. A line of another invoice is not found. | checks access itself |
 | `deleteDraft(id): void`, `saveInvoiceDetails(id, details): InvoiceWithLines` | The `@rpc` forms of `removeDraft` and `updateInvoiceDetails`. | checks access itself |
 | `sendInvoice(id): SentInvoice` | Issues a draft, then calls the `sendInvoice` hook. On a sent invoice it only calls the hook. The answer is `{ invoice, token, emailed }`. | checks access itself |
 | `addPayment(input: NewPayment): InvoiceWithLines`, `voidSentInvoice(id): InvoiceWithLines` | The `@rpc` forms of `recordPayment` and `voidInvoice`. | checks access itself |
