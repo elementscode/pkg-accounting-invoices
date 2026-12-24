@@ -143,7 +143,7 @@ export interface Invoice {
   /** The sum of its payments. */
   paidCents: number;
 
-  /** What is still owed: the total less the payments, and 0 on a void invoice. */
+  /** What is still owed: the total less the payments on a sent invoice, and 0 on a draft and on a void invoice. */
   balanceCents: number;
 
   /** The day of the payment that brought the balance to zero. Null until then. */
@@ -261,10 +261,10 @@ export interface InvoiceListPage {
   /** How many invoices match, over every page. */
   total: number;
 
-  /** The sum of the totals of every matching invoice. */
+  /** The sum of the totals of every matching invoice that is not void. */
   totalCents: number;
 
-  /** The sum of the balances of every matching invoice. */
+  /** What the matching invoices still owe: the sum of the balances of the sent ones. */
   balanceCents: number;
 
   /** The page the invoices are from, counted from 1. A page past the last is the last. */

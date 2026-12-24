@@ -7,9 +7,11 @@ import {
   InvoiceStatus,
   PaymentMethod,
   addDays,
+  agingOf,
   billToOf,
   dayOf,
   invoiceState,
+  receivablesOf,
   todayOn,
 } from "./models";
 import {
@@ -75,7 +77,7 @@ test("invoices", () => {
       equal(made.lines[1].source, null);
       equal(made.totalCents, 175000);
       equal(made.paidCents, 0);
-      equal(made.balanceCents, 175000);
+      equal(made.balanceCents, 0, "a draft owes nothing until it is sent");
       equal(made.paidOn, null);
       equal(made.payments, []);
       assert(made.lines.every((line) => line.id.length === 36), "each line has its id");
@@ -712,6 +714,46 @@ test("invoices", () => {
       equal(owed.total, 4);
       equal(owed.totalCents, 4 * 175000);
       equal(owed.balanceCents, 4 * 175000 - 50000);
+    });
+
+    test("the balance of every list is what sent, unpaid invoices owe: no draft and no void invoice is in it", () => {
+      setUp();
+
+      const clientId = newClientId();
+      const today = "2026-12-20";
+      const made = draft(LINES, clientId);
+
+      sent("2026-12-01", "2026-12-31", clientId);
+      pay(sent("2026-12-02", "2026-12-31", clientId).id, 50000, "2026-12-10");
+      sent("2026-09-01", "2026-10-01", clientId);
+      pay(sent("2026-11-05", "2026-12-05", clientId).id, 175000, "2026-11-20");
+
+      const voided = voidInvoice(sent("2026-11-06", undefined, clientId).id);
+      const owes = 3 * 175000 - 50000;
+      const every = listInvoicesPage({ clientId, today });
+      const rows = listInvoices({ clientId });
+
+      // The footer of the All tab, the aging total, the receivables and
+      // what the client owes are one figure.
+      equal(every.total, 6);
+      equal(every.balanceCents, owes);
+      equal(listInvoicesPage({ clientId, today, aging: "all" }).balanceCents, owes);
+      equal(agingOf(rows, today).totalCents, owes);
+      equal(receivablesOf(rows, today).outstandingCents, owes);
+      equal(owedByClient(today).find((each) => each.clientId === clientId)?.owedCents, owes);
+      equal(rows.reduce((sum, each) => sum + each.balanceCents, 0), owes);
+
+      // A draft and a void invoice have no balance, alone or in a list.
+      equal(findInvoice(made.id).balanceCents, 0);
+      equal(findInvoice(voided.id).balanceCents, 0);
+      equal(listInvoicesPage({ clientId, today, tab: "draft" }).balanceCents, 0);
+      equal(listInvoicesPage({ clientId, today, tab: "void" }).balanceCents, 0);
+      equal(listInvoicesPage({ clientId, today, tab: "paid" }).balanceCents, 0);
+
+      // The total leaves out the void invoice, which bills nothing.
+      equal(every.totalCents, 5 * 175000);
+      equal(listInvoicesPage({ clientId, today, tab: "void" }).totalCents, 0);
+      equal(listInvoicesPage({ clientId, today, tab: "draft" }).totalCents, 175000);
     });
 
     test("listInvoicesPage reads one page of 50, and a page past the last is the last", () => {

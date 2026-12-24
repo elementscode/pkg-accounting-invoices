@@ -86,6 +86,25 @@
     text-overflow: ellipsis;
   }
 
+  /* A void invoice bills nothing. Its total is struck through, and the
+     row of totals leaves it out. */
+  .accounting-invoices-void-total {
+    color: var(--ink-soft);
+    text-decoration: line-through;
+  }
+
+  /* On a phone the figures are two to a row, and the total is the fifth,
+     so it takes the whole row. */
+  @media (max-width: 40rem) {
+    .accounting-invoices-aging {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .accounting-invoices-aging-figure:last-child {
+      grid-column: 1 / -1;
+    }
+  }
+
   .accounting-invoices-number {
     font-variant-numeric: tabular-nums;
     font-weight: var(--weight-medium);

@@ -159,11 +159,11 @@ The package awaits each hook. Each `on` hook runs inside the package's
 | `onPaid` | `(payment: Payment, invoice: InvoiceWithLines) => unknown` | A payment was recorded. `invoice` already counts it. |
 | `onVoided` | `(invoice: InvoiceWithLines) => unknown` | A sent invoice was made void. An app that posted the issue reverses that entry here with `reverse` of `@elements/accounting-ledger`. |
 | `onLineRemoved` | `(line: Line, invoice: Invoice) => unknown` | A line was removed from a draft, or its draft was deleted. An app that marked time as billed releases it here. |
-| `sendInvoice` | `(data: InvoiceEmailData) => boolean \| Promise<boolean>` | After the issue has committed, and on Send again. Returns `true` when the app sent the email. Otherwise the page of the invoice shows the link with a Copy link button when `links.pay` is not `null`. |
+| `sendInvoice` | `(data: InvoiceEmailData) => boolean \| Promise<boolean>` | After the issue has committed, and on Send again. Returns `true` when the app sent the email. The page of a sent invoice shows the link with a Copy link button when `links.pay` is not `null`. |
 
 | Type | Fields |
 |---|---|
-| `Invoice` | `id`, the columns of `invoices` under Tables (`number` is 42, printed `INV-0042`), and the computed `totalCents`, `paidCents`, `balanceCents` (0 on a void invoice) and `paidOn`. |
+| `Invoice` | `id`, the columns of `invoices` under Tables (`number` is 42, printed `INV-0042`), and the computed `totalCents`, `paidCents`, `balanceCents` (what a sent invoice still owes, 0 on a draft and on a void invoice) and `paidOn`. |
 | `InvoiceWithLines` | An `Invoice` with `lines: Line[]` and `payments: Payment[]`. |
 | `Line`, `Payment` | `id` and the columns of the row under Tables. |
 | `BillTo` | `{ name, email, line1, line2, city, region, postalCode, country }`, each but `name` a string or null. |

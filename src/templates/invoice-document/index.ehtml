@@ -2,6 +2,7 @@ import "./style.css";
 import {
   Business,
   InvoiceState,
+  InvoiceStatus,
   InvoiceWithLines,
   Line,
   Payment,
@@ -28,6 +29,26 @@ function dayOrNone(day: string | null, none: string): string {
   }
 
   return formatDay(day);
+}
+
+/* The due day of the sheet. A draft with no due day states the terms it
+   will be sent with, which is the day send gives it. */
+function dueWords(invoice: InvoiceWithLines, termsDays: number): string {
+  if (invoice.dueOn !== null) {
+    return formatDay(invoice.dueOn);
+  }
+
+  if (termsDays === 1) {
+    return "1 day after it is sent";
+  }
+
+  return termsDays > 0 ? `${termsDays} days after it is sent` : "On receipt";
+}
+
+/* What the sheet asks for. A draft owes nothing until it is sent, and its
+   sheet shows what it will ask for then: its total. */
+function dueCents(invoice: InvoiceWithLines): number {
+  return invoice.status === InvoiceStatus.Draft ? invoice.totalCents : invoice.balanceCents;
 }
 
 /* The words stamped on the invoice: Draft, Void, Paid with its day, or how
@@ -62,6 +83,8 @@ function paymentLabel(payment: Payment): string {
  * due, a stamp for its state and its notes. It prints on one page with
  * nothing of the app around it. `today` is the day its state is worked out
  * for. With no `currency` the amounts are written in the invoice's own.
+ * `termsDays` is the days a draft with no due day is given when it is sent,
+ * which its sheet states in place of a day.
  */
 <InvoiceDocument (
   invoice: InvoiceWithLines,
@@ -69,6 +92,7 @@ function paymentLabel(payment: Payment): string {
   today: string,
   numberPrefix: string = "INV-",
   currency: string = "",
+  termsDays: number = 0,
 )>
   <article class="accounting-invoices-document" data-state={invoiceState(invoice, today)}>
     <div class="accounting-invoices-document-sheet">
@@ -88,7 +112,7 @@ function paymentLabel(payment: Payment): string {
             <dt>Issued</dt>
             <dd>{dayOrNone(invoice.issuedOn, "Not issued")}</dd>
             <dt>Due</dt>
-            <dd>{dayOrNone(invoice.dueOn, "On receipt")}</dd>
+            <dd>{dueWords(invoice, termsDays)}</dd>
           </dl>
 
           <p
@@ -143,7 +167,7 @@ function paymentLabel(payment: Payment): string {
         </div>
 
         <dt class="is-balance">Balance due</dt>
-        <dd class="is-balance">{money(invoice.balanceCents, invoice, currency)}</dd>
+        <dd class="is-balance">{money(dueCents(invoice), invoice, currency)}</dd>
       </dl>
 
       <section e:if={invoice.notes !== null} class="accounting-invoices-document-notes">

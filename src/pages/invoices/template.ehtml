@@ -15,6 +15,7 @@ import {
   AgingFilter,
   Invoice,
   InvoiceState,
+  InvoiceStatus,
   InvoiceTab,
   agingBucketName,
   formatDay,
@@ -189,6 +190,16 @@ function dayOrDash(day: string | null): string {
   return formatDay(day);
 }
 
+/* What a sent invoice still owes. A draft was not sent and a void invoice
+   bills nothing, so neither has a balance and the cell is empty. */
+function balanceOrNone(invoice: Invoice): string {
+  if (invoice.status !== InvoiceStatus.Sent) {
+    return "";
+  }
+
+  return formatMoney(invoice.balanceCents, invoice.currency);
+}
+
 /* How many invoices the filter matches, over every page. */
 function count(total: number): string {
   if (total === 1) {
@@ -311,8 +322,13 @@ function tabValue(state: InvoiceTab): string {
               <TableCell>
                 <Badge variant={badge(invoice, data.today)}>{invoiceStateName(invoice, data.today)}</Badge>
               </TableCell>
-              <TableCell align="end">{formatMoney(invoice.totalCents, invoice.currency)}</TableCell>
-              <TableCell align="end">{formatMoney(invoice.balanceCents, invoice.currency)}</TableCell>
+              <TableCell
+                align="end"
+                class={invoice.status === InvoiceStatus.Void ? "accounting-invoices-void-total" : ""}
+              >
+                {formatMoney(invoice.totalCents, invoice.currency)}
+              </TableCell>
+              <TableCell align="end">{balanceOrNone(invoice)}</TableCell>
             </tr>
           </tbody>
           <tfoot>

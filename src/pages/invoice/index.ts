@@ -39,6 +39,9 @@ export interface InvoiceData {
   business: Business;
   invoice: InvoiceWithLines;
 
+  /** The `termsDays` option: the days a draft with no due day is given when it is sent. */
+  termsDays: number;
+
   /**
    * The signed token of the invoice's public page, which `links.pay` turns
    * into the link. Empty when the app passed no tokenSecret.
@@ -68,6 +71,7 @@ export default function load(req: Request, res: Response): InvoiceData {
     today: todayOn(),
     business: options.business,
     invoice,
+    termsDays: options.termsDays,
     token: options.tokenSecret === "" ? "" : invoiceToken(invoice.id),
     emails: hasSendHook(),
   };

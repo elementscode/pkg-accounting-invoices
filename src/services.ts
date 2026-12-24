@@ -66,8 +66,9 @@ function named(invoice: Invoice): string {
 }
 
 /* Every invoice the condition matches, with its totals. The total is the sum
-   of the lines and the paid amount is the sum of the payments. A void
-   invoice owes nothing. paidOn is the day of the last payment of an invoice
+   of the lines and the paid amount is the sum of the payments. The balance
+   is what a sent invoice still owes: a draft was not sent and a void
+   invoice bills nothing, so each owes 0. paidOn is the day of the last payment of an invoice
    whose payments reach its total. */
 function invoiceRows(where: Sql): Sql {
   return sql`
@@ -96,8 +97,8 @@ function invoiceRows(where: Sql): Sql {
       paid.cents::float8 as paidCents,
       (
         case
-          when i.status = ${InvoiceStatus.Void}::accountingInvoices.invoiceStatus then 0
-          else billed.cents - paid.cents
+          when i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus then billed.cents - paid.cents
+          else 0
         end
       )::float8 as balanceCents,
       (
@@ -302,6 +303,8 @@ function agingCondition(aging: AgingFilter, today: string): Sql {
 /**
  * One page of the invoices a filter matches, the newest number first, with
  * how many match and the sums of their totals and balances over every page.
+ * A void invoice bills nothing, so its total is in no sum, and only a sent
+ * invoice has a balance, so the balances add up to what aging() counts.
  * Postgres filters, counts, adds up and pages the invoices. A page holds
  * INVOICES_PAGE invoices, and page counts from 1. A client id or a month
  * that is not one matches no invoice.
@@ -329,7 +332,12 @@ export function listInvoicesPage(filter: InvoiceListFilter = {}, page: number = 
   const sums = db.query<{ total: number; totalCents: number; balanceCents: number }>`
     select
       count(*)::int as total,
-      coalesce(sum(matched.totalCents), 0)::float8 as totalCents,
+      coalesce(
+        sum(matched.totalCents) filter (
+          where matched.status <> ${InvoiceStatus.Void}::accountingInvoices.invoiceStatus
+        ),
+        0
+      )::float8 as totalCents,
       coalesce(sum(matched.balanceCents), 0)::float8 as balanceCents
     from (${invoiceRows(matching)}) matched
   `.firstOrThrow();

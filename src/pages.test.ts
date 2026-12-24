@@ -2,7 +2,7 @@ import { NotFoundError, Request, Response, test, assert, equal, throws } from "@
 import { AppInvoice, AppInvoices } from "./app-pages";
 import { configure } from "./configure";
 import { BUSINESS, LINES, SECRET, draft, newClientId, pay, sent, setUp } from "./fixtures";
-import { AgingBucket, InvoiceWithLines, addDays, todayOn } from "./models";
+import { AgingBucket, InvoiceWithLines, addDays, agingOf, todayOn } from "./models";
 import invoiceLoad, { InvoiceLinks } from "./pages/invoice";
 import { Invoice } from "./pages/invoice/template";
 import invoicesLoad, { InvoicesLinks } from "./pages/invoices";
@@ -180,6 +180,27 @@ test("pages", () => {
     }
   });
 
+  test("the foot of the invoices page adds no draft and no void invoice to the balance, and equals the aging of the same invoices", () => {
+    setUp();
+
+    const clientId = newClientId();
+    const today = todayOn();
+
+    draft([{ description: "Design review", quantity: 1, unitPriceCents: 11100 }], clientId);
+    voidInvoice(sent(today, addDays(today, 30), clientId).id);
+    pay(sent(today, addDays(today, 30), clientId).id, 75000, today);
+
+    const data = invoicesLoad(request({}, { client: clientId }), RESPONSE);
+    const foot = plain(new Invoices({ data, links: LIST_LINKS }).toHtml()).split("<tfoot")[1];
+
+    equal(data.balanceCents, 100000);
+    equal(data.balanceCents, agingOf(data.invoices, today).totalCents);
+    equal(data.totalCents, 175000 + 11100);
+    has(foot, "3 invoices");
+    has(foot, "$1,861.00");
+    has(foot, "$1,000.00");
+  });
+
   test("the invoices page shows the filters that are set as chips that remove them", () => {
     setUp();
 
@@ -351,14 +372,28 @@ test("pages", () => {
     hasNot(page, "cannot be made void");
   });
 
-  test("the page of a sent invoice hides the link while the app has a sendInvoice hook", () => {
+  test("the page of a sent invoice has the link to copy when the app has a sendInvoice hook too", () => {
     setUp({ sendInvoice: () => true });
 
     const made = sent();
     const page = shown(made.id);
 
     has(page, "Send again");
-    hasNot(page, "Copy link");
+    has(page, "Copy link");
+    has(page, `https://t-app.example.test/open/${invoiceToken(made.id)}`);
+  });
+
+  test("a draft's sheet states the terms it is sent with, its total as the balance due, and the field says the same", () => {
+    setUp({}, { termsDays: 45 });
+
+    const page = shown(draft().id);
+
+    has(page, "45 days after it is sent");
+    has(page, "Empty is 45 days after the invoice is sent.");
+    has(page, "Quantity");
+    hasNot(page, "Hours or units");
+    hasNot(page, "On receipt");
+    hasNot(page, "$0.00");
   });
 
   test("the page of an invoice with a payment has Void disabled with the reason", () => {
@@ -371,7 +406,7 @@ test("pages", () => {
 
     const page = shown(made.id);
 
-    has(page, "This invoice has payments, so it cannot be made void.");
+    has(page, ">This invoice has a payment, so it cannot be made void.</p>");
     has(page, "Partly paid");
     has(page, "Record payment");
   });

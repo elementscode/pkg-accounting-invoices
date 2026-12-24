@@ -72,8 +72,6 @@ interface InvoicePage {
   /** The button whose action is running. It shows a spinner at its own size. */
   busy: "" | "send" | "delete" | "void" | "pay" | "line" | "remove" | "details";
 
-  /** True once this page sent the invoice, so its link is shown. */
-  sent: boolean;
   message: string;
   messageKind: "notice" | "error";
   line: LineForm;
@@ -97,7 +95,6 @@ function pageOf(data: InvoiceData, changed: (invoice: InvoiceWithLines) => void)
     invoice: data.invoice,
     changed,
     busy: "",
-    sent: false,
     message: "",
     messageKind: "notice",
     line: blankLine(),
@@ -146,15 +143,25 @@ function payLink(data: InvoiceData, links: InvoiceLinks): string {
   return links.pay(data.token);
 }
 
-/* The link is shown for an invoice a client can open, when the app sends no
-   email of its own or once this page has sent the invoice. */
+/* The link is shown for every invoice a client can open: one that was sent
+   and is not void. A person copies it without sending the invoice again. */
 function showsLink(page: InvoicePage, data: InvoiceData, links: InvoiceLinks): boolean {
-  return (
-    payLink(data, links) !== "" &&
-    !isDraft(page, data) &&
-    !isVoid(page, data) &&
-    (!data.emails || page.sent)
-  );
+  return payLink(data, links) !== "" && !isDraft(page, data) && !isVoid(page, data);
+}
+
+/* True for an invoice that is owed and has a payment. It cannot be made
+   void, and the bar says why beside the Void button it shows disabled. */
+function isVoidRefused(page: InvoicePage, data: InvoiceData): boolean {
+  return isOwing(page, data) && page.invoice.payments.length > 0;
+}
+
+/* What the Due field of a draft says an empty day becomes. */
+function termsWords(data: InvoiceData): string {
+  if (data.termsDays === 0) {
+    return "Empty is the day the invoice is sent.";
+  }
+
+  return `Empty is ${data.termsDays} ${data.termsDays === 1 ? "day" : "days"} after the invoice is sent.`;
 }
 
 function badge(state: InvoiceState): BadgeVariant {
@@ -198,7 +205,11 @@ function standing(page: InvoicePage, data: InvoiceData, links: InvoiceLinks): st
     return "This invoice is void. It bills nothing.";
   }
 
-  if (payLink(data, links) === "" && !data.emails) {
+  if (isVoidRefused(page, data)) {
+    return "This invoice has a payment, so it cannot be made void.";
+  }
+
+  if (showsLink(page, data, links) || !data.emails || !isOwing(page, data)) {
     return "";
   }
 
@@ -208,10 +219,6 @@ function standing(page: InvoicePage, data: InvoiceData, links: InvoiceLinks): st
 function shownMessage(page: InvoicePage, data: InvoiceData, links: InvoiceLinks): string {
   if (page.message !== "") {
     return page.message;
-  }
-
-  if (showsLink(page, data, links)) {
-    return "";
   }
 
   return standing(page, data, links);
@@ -260,7 +267,6 @@ function onSend(page: InvoicePage, link: string): void {
 
     page.invoice = result.invoice;
     page.changed(page.invoice);
-    page.sent = true;
     say(page, sentWords(result.emailed, result.invoice, link));
   }
   catch (err) {
@@ -645,10 +651,10 @@ function amountWords(page: InvoicePage, data: InvoiceData): string {
         </Button>
 
         <Button
-          e:if={isOwing(page, data) && page.invoice.payments.length > 0}
+          e:if={isVoidRefused(page, data)}
           disabled
           focusableWhenDisabled
-          title="This invoice has payments, so it cannot be made void."
+          title="This invoice has a payment, so it cannot be made void."
         >
           Void
         </Button>
@@ -690,16 +696,16 @@ function amountWords(page: InvoicePage, data: InvoiceData): string {
           <form data-invoice-line-form onsubmit={() => onSaveLine(page)}>
             <FormSection>
               <Field label="Description">
-                <Input name="description" value={page.line.description} placeholder="Design review" required />
+                <Input name="description" value={page.line.description} required />
               </Field>
 
               <FormRow>
-                <Field label="Hours or units">
+                <Field label="Quantity">
                   <Input name="quantity" value={page.line.quantity} inputmode="decimal" required />
                 </Field>
 
                 <Field label="Rate">
-                  <Input name="rate" value={page.line.rate} placeholder="150.00" inputmode="decimal" required />
+                  <Input name="rate" value={page.line.rate} placeholder="0.00" inputmode="decimal" required />
                 </Field>
               </FormRow>
 
@@ -763,7 +769,7 @@ function amountWords(page: InvoicePage, data: InvoiceData): string {
 
           <form onsubmit={() => onSaveDetails(page)}>
             <FormSection>
-              <Field label="Due" description="Empty uses the usual terms.">
+              <Field label="Due" description={termsWords(data)}>
                 <Input name="dueOn" type="date" value={page.dueOn} />
               </Field>
 
@@ -786,6 +792,7 @@ function amountWords(page: InvoicePage, data: InvoiceData): string {
       business={data.business}
       numberPrefix={data.numberPrefix}
       today={data.today}
+      termsDays={data.termsDays}
     />
 
     <Dialog
