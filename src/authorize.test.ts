@@ -1,6 +1,6 @@
 import { ForbiddenError, NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
-import { BUSINESS, LINES, SECRET, draft, sent, setUp } from "./fixtures";
+import { BUSINESS, LINES, SECRET, draft, sent, setUp, signIn } from "./fixtures";
 import { AccountingInvoicesAction, InvoiceStatus, InvoiceWithLines, PaymentMethod } from "./models";
 import invoiceLoad from "./pages/invoice";
 import invoicesLoad from "./pages/invoices";
@@ -65,6 +65,8 @@ const GUARDED: Record<AccountingInvoicesAction, Record<string, () => unknown>> =
 /* Configures the package with a hook that refuses one action and allows the
    other four. */
 function refuse(refused: AccountingInvoicesAction): void {
+  signIn();
+
   configure({ tokenSecret: SECRET }, {
     authorize: (action) => {
       if (action === refused) {
@@ -177,6 +179,7 @@ test("authorize", () => {
   });
 
   test("with no hook, every function of every action refuses", () => {
+    signIn();
     configure({ tokenSecret: SECRET });
 
     for (const action of ACTIONS) {
@@ -184,11 +187,14 @@ test("authorize", () => {
         const err = throws(call);
 
         assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+        assert(err.message.includes("pass an authorize function"), `${name} names the missing hook`);
       }
     }
   });
 
   test("a hook that returns a promise that rejects refuses", () => {
+    signIn();
+
     configure({ tokenSecret: SECRET }, {
       authorize: async () => {
         await Promise.resolve();
@@ -265,6 +271,8 @@ test("authorize", () => {
   });
 
   test("an async hook that returns true is allowed", () => {
+    signIn();
+
     configure({ tokenSecret: SECRET, business: BUSINESS }, {
       authorize: async () => {
         await Promise.resolve();
@@ -309,6 +317,8 @@ test("authorize", () => {
 
   test("a hook that takes no argument allows every action", () => {
     let asked = 0;
+
+    signIn();
 
     configure({ tokenSecret: SECRET }, {
       authorize: () => {

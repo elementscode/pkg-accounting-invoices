@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@elements/app";
+import { ForbiddenError, session } from "@elements/app";
 import {
   AccountingInvoicesAction,
   BillTo,
@@ -46,12 +46,12 @@ export interface AccountingInvoicesHooks {
   /**
    * Decides whether the current session may take the action. It returns
    * true to allow it. Any other answer refuses: false, nothing, or no
-   * `authorize` passed. It may also throw to refuse, such as an AuthError
-   * that sends a signed-out person to sign in, and that error is thrown on
-   * unchanged. Every page's `load` and every `@rpc` function calls it first
-   * with the action the function performs, and waits for a promise it
-   * returns. The public invoice page is the one exception: the signed token
-   * in its path is the permission.
+   * `authorize` passed. It may also throw to refuse, and that error is
+   * thrown on unchanged. Every page's `load` and every `@rpc` function asks
+   * it first with the action the function performs, and waits for a promise
+   * it returns. It is asked only about a signed-in user: with nobody signed
+   * in, the package refuses and does not call it. The public invoice page
+   * is the one exception: the signed token in its path is the permission.
    */
   authorize?: (action: AccountingInvoicesAction) => boolean | Promise<boolean>;
 
@@ -129,10 +129,21 @@ function redirected(name: string): Error {
   return new Error(`@elements/accounting-invoices: ${name}() is called through ${name}Async().`);
 }
 
+/*
+ * The actions the hook is asked about when nobody is signed in. There is
+ * none: every action reads or changes the business's invoices, so each
+ * needs a user. The one page a person opens without signing in is the
+ * public page of an invoice (pages/pay). It takes no action and calls no
+ * authorize: the token in its address, signed with the tokenSecret option,
+ * is the permission, and it shows that one invoice and writes nothing.
+ */
+const PUBLIC_ACTIONS: readonly AccountingInvoicesAction[] = [];
+
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
  * The package decides: no hook, false, nothing or any other answer is a
- * ForbiddenError. An error the hook throws is thrown on unchanged. A call
+ * ForbiddenError. With nobody signed in it is a ForbiddenError before the
+ * hook is called. An error the hook throws is thrown on unchanged. A call
  * of `authorize(action)` runs authorizeAsync, which the build awaits, so a
  * hook that reads the user's roles from the database refuses before
  * anything is loaded or written.
@@ -150,6 +161,12 @@ export function authorize(action: AccountingInvoicesAction): void {
  * @server
  */
 export async function authorizeAsync(action: AccountingInvoicesAction): Promise<void> {
+  // The hook never decides for nobody: a hook that allows everything, or
+  // one that compares two ids that are both null, still opens nothing.
+  if (!session.isLoggedIn() && !PUBLIC_ACTIONS.includes(action)) {
+    throw new ForbiddenError();
+  }
+
   // The one message kept says what an app with no hook has to do.
   if (!hooks.authorize) {
     throw new ForbiddenError(

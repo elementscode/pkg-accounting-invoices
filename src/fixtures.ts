@@ -1,3 +1,4 @@
+import { session } from "@elements/app";
 import { configure, AccountingInvoicesHooks, AccountingInvoicesOptions } from "./configure";
 import { BillTo, InvoiceWithLines, NewLine, PaymentMethod } from "./models";
 import { createInvoice, issueInvoice, recordPayment } from "./services";
@@ -31,8 +32,21 @@ export const LINES: NewLine[] = [
   { description: "Hosting setup", quantity: 1, unitPriceCents: 25000 },
 ];
 
-/** Configures the package for a test: every action allowed, and the hooks a test passes. */
+/** The id of the user the tests sign in as. */
+export const USER = "0190b000-0000-7000-8000-000000000001";
+
+/** Signs the test's session in, so the package asks the authorize hook. */
+export function signIn(): void {
+  session.login(USER);
+}
+
+/**
+ * Configures the package for a test and signs the test in: every action
+ * allowed, and the hooks a test passes.
+ */
 export function setUp(hooks: AccountingInvoicesHooks = {}, options: AccountingInvoicesOptions = {}): void {
+  signIn();
+
   configure(
     { tokenSecret: SECRET, business: BUSINESS, ...options },
     { authorize: () => true, ...hooks },
