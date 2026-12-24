@@ -176,6 +176,7 @@ The services scaffold shows this package in a full app:
 | `@elements/accounting-invoices/pages/<folder>` | A page's `load(req, res)`, its data type and its links type. |
 | `@elements/accounting-invoices/pages/<folder>/template` | The page's template. |
 | `@elements/accounting-invoices/templates/invoice-document` | `<InvoiceDocument>`, the invoice as a sheet of paper, with the print rules. Attributes: `invoice`, `business`, `today`, and optional `numberPrefix` and `currency`. |
+| `@elements/accounting-invoices/templates/invoice-editor` | `<InvoiceEditor>`, the content of the `invoice` page. Attributes: the page's `data` and `links`, and optional `onChange`, a function called with the invoice each time the server answers a change to it (sent, voided, a payment, a line or the details saved). An app's page that shows something beside the invoice uses it in place of `<Invoice>` and reads that again in `onChange`. |
 | `@elements/accounting-invoices/emails/invoice/template` | `<InvoiceBody>`, the body of the invoice's email. |
 
 ## Hooks

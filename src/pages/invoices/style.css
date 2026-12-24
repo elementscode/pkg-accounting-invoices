@@ -54,22 +54,23 @@
 
   /* Each column has a set width and the client takes the rest, so no
      column changes width as the page loads or from one page to the next.
-     A client's name too long for its column ends in an ellipsis. The set
-     widths add up to 50.5rem, so the least width of the table leaves the
-     client 12rem: on a narrow screen the table scrolls with the client in
-     it, where a least width of 50rem left the client no width at all. */
+     A client's name too long for its column ends in an ellipsis, and the
+     whole name is its title. The set widths add up to 48.5rem, so the
+     least width of the table, 58.5rem, leaves the client 10rem and fits
+     beside the side menu in a window 1270px wide. On a narrower screen
+     the table scrolls with the client in it. */
   .accounting-invoices-table > table {
     table-layout: fixed;
     width: 100%;
-    min-width: 62.5rem;
+    min-width: 58.5rem;
   }
 
   .accounting-invoices-col-number {
-    width: 8rem;
+    width: 7rem;
   }
 
   .accounting-invoices-col-day {
-    width: 8rem;
+    width: 7.5rem;
   }
 
   .accounting-invoices-col-state {

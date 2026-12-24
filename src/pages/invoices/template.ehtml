@@ -297,7 +297,7 @@ function tabValue(state: InvoiceTab): string {
                   {invoiceNumber(invoice.number, data.numberPrefix)}
                 </a>
               </TableCell>
-              <TableCell class="accounting-invoices-client">
+              <TableCell class="accounting-invoices-client" title={invoice.billToName}>
                 <a e:if={links.client !== null} href={links.client(invoice.clientId)}>{invoice.billToName}</a>
                 <span e:else>{invoice.billToName}</span>
               </TableCell>
