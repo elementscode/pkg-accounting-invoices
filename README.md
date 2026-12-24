@@ -299,7 +299,7 @@ below is a `string`.
 | `listInvoices(filter?: InvoiceFilter): Invoice[]` | The invoices, the newest number first. The filter is `{ clientId?, state?, issuedFrom?, issuedTo?, today? }`. | the caller authorizes |
 | `listInvoicesPage(filter?: InvoiceListFilter, page?: number): InvoiceListPage` | One page of `INVOICES_PAGE` (50) invoices as `{ invoices, total, totalCents, balanceCents, page }`. The filter is `{ tab?, aging?, month?, clientId?, today? }`. | the caller authorizes |
 | `latestBillToName(clientId): string \| null` | The name a client's newest invoice is addressed to. | the caller authorizes |
-| `invoiceToken(id): string`, `findInvoiceByToken(token): InvoiceWithLines \| null` | Make the signed token of an invoice's public page, and find the invoice of a token. | the caller authorizes |
+| `invoiceToken(id): string`, `findInvoiceByToken(token): InvoiceWithLines \| null` | Make the signed token of an invoice's public page, and find the invoice of a token. The signature is over a fixed purpose and the invoice's id, so it opens that page and nothing else. A void invoice's page says it was voided and that nothing is due. | the caller authorizes |
 | `aging(today?): Aging`, `receivables(today?): Receivables`, `owedByClient(today?): ClientOwed[]` | The amounts clients owe: by aging bucket, in total with the overdue part, and for each client. | the caller authorizes |
 | `invoicedByMonth(fromOn, toOn): MonthInvoiced[]`, `paymentsBetween(fromOn, toOn): Payment[]` | The sent invoices of each issue month, and the payments of a range of days. | the caller authorizes |
 
