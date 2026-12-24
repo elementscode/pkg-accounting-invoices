@@ -67,7 +67,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/invoices/list/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { InvoicesData } from "@elements/accounting-invoices/pages/invoices";
 import { Invoices } from "@elements/accounting-invoices/pages/invoices/template";
 
@@ -77,6 +77,10 @@ import { Invoices } from "@elements/accounting-invoices/pages/invoices/template"
     <Invoices {data} links={{ invoice: (id) => `/invoices/${id}`, client: null }} />
   </body>
 </html>
+```
+
+```css app/pages/invoices/list/style.css
+@import "#app/shared/styles/page.css";
 ```
 
 The page of one invoice is written the same way from `pages/invoice`, with
@@ -101,35 +105,40 @@ passes `appUrl: getAppUrl()` to its template.
 
 ### Hooks
 
-The package posts nothing to a ledger. The app posts from `onIssued`, which
-runs inside the package's database transaction. This example needs
-`@elements/accounting-ledger` and the accounts `1100` and `4000` of its
-chart.
+The package posts nothing to a ledger. The app posts from `onIssued` and
+`onPaid`, which run inside the package's database transaction, with one
+function of `@elements/accounting-ledger` each.
 
 ```ts app/books/invoices.ts
 import * as ledger from "@elements/accounting-ledger";
 import { todayOn } from "@elements/accounting-invoices/models";
-import type { InvoiceWithLines } from "@elements/accounting-invoices/models";
+import type { InvoiceWithLines, Payment } from "@elements/accounting-invoices/models";
 
 /** @server */
 export function postIssued(invoice: InvoiceWithLines): void {
-  ledger.post({
-    postedOn: invoice.issuedOn ?? todayOn(),
-    memo: `Invoice ${invoice.number}, ${invoice.billToName}`,
+  ledger.postInvoice({
     source: "invoice",
     sourceId: invoice.id,
-    lines: [
-      { code: "1100", debitCents: invoice.totalCents, creditCents: 0 },
-      { code: "4000", debitCents: 0, creditCents: invoice.totalCents },
-    ],
+    postedOn: invoice.issuedOn ?? todayOn(),
+    memo: `Invoice ${invoice.number}, ${invoice.billToName}`,
+    amountCents: invoice.totalCents,
+  });
+}
+
+/** @server */
+export function postPaid(payment: Payment, invoice: InvoiceWithLines): void {
+  ledger.postReceipt({
+    source: "invoice.payment",
+    sourceId: payment.id,
+    postedOn: payment.paidOn,
+    memo: `Payment on invoice ${invoice.number}`,
+    amountCents: payment.amountCents,
   });
 }
 ```
 
-The `configure` call takes it as `onIssued: postIssued` after `authorize`.
-`onPaid: (payment, invoice)` posts the same way: a debit to the bank
-account and a credit to `1100`, with `source: "invoice.payment"`,
-`sourceId: payment.id` and `postedOn: payment.paidOn`.
+The `configure` call takes them as `onIssued: postIssued` and
+`onPaid: postPaid` after `authorize`.
 
 The package sends no email. Send issues the invoice and shows its link, and
 the `sendInvoice` hook emails it: see Emails. The other optional hooks are
