@@ -194,7 +194,7 @@ The package awaits each hook. Each `on` hook runs inside the package's
 | `InvoiceWithLines` | An `Invoice` with `lines: Line[]` and `payments: Payment[]`. |
 | `PrintedInvoice` | The fields of an invoice that its sheet prints: the number, the bill-to, the days, the status, the amounts and the notes, with each line's description, quantity and amounts and each payment's day, amount and method. `printedInvoice(invoice)` returns it, and the `pay` page's `data.invoice` is one. |
 | `Line`, `Payment` | `id` and the columns of the row under Tables. |
-| `BillTo` | `{ name, email, line1, line2, city, region, postalCode, country }`, each but `name` a string or null. `email` is one address of at most 254 characters, which `isMailbox` checks. |
+| `BillTo` | `{ name, email, line1, line2, city, region, postalCode, country }`, each but `name` a string or null. `name` is at most 200 characters. `email` is one address of at most 254 characters, which `isMailbox` checks. |
 
 ## Pages
 

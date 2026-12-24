@@ -262,6 +262,9 @@ export interface PrintedInvoice extends Pick<
 /** The most characters an email address holds. */
 export const EMAIL_MAX = 254;
 
+/** The most characters the name an invoice is addressed to holds. The invoice's email greets that name. */
+export const NAME_MAX = 200;
+
 /**
  * True for text that is one email address: at most EMAIL_MAX characters,
  * one "@" with text on both sides, and no comma, semicolon, angle bracket,

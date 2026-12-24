@@ -1,4 +1,5 @@
 import { NotFoundError, ValidationError, test, assert, equal, throws } from "@elements/app";
+import { invoiceEmailData } from "./email";
 import { BILL_TO, LINES, draft, newClientId, pay, sent, setUp } from "./fixtures";
 import {
   AgingBucket,
@@ -122,6 +123,29 @@ test("invoices", () => {
       }), "more than zero");
 
       equal(listInvoices({ clientId }), []);
+    });
+
+    test("the name an invoice is addressed to, which its email greets, is 200 characters at most", () => {
+      const names: string[] = ["x".repeat(201)];
+
+      setUp({ billTo: () => ({ ...BILL_TO, name: names[0] }) });
+
+      const clientId = newClientId();
+
+      refuses(() => createInvoice({ clientId, billTo: { ...BILL_TO, name: names[0] }, lines: [] }), "addressed to a name");
+      equal(listInvoices({ clientId }), []);
+
+      // The name the billTo hook answers when a draft is issued is held to the same maximum.
+      const made = createInvoice({ clientId, billTo: BILL_TO, lines: LINES });
+
+      refuses(() => issueInvoice(made.id), "addressed to a name");
+      equal(findInvoice(made.id).status, InvoiceStatus.Draft);
+
+      names[0] = "x".repeat(200);
+
+      equal(createInvoice({ clientId, billTo: { ...BILL_TO, name: names[0] }, lines: [] }).billToName, names[0]);
+      equal(issueInvoice(made.id).billToName, names[0]);
+      equal(invoiceEmailData(findInvoice(made.id)).name.length, 200);
     });
 
     test("addLine puts a line at the end of a draft", () => {

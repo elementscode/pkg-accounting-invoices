@@ -24,6 +24,7 @@ import {
   MonthInvoiced,
   NewInvoice,
   NewLine,
+  NAME_MAX,
   NewPayment,
   Payment,
   PAYMENT_METHODS,
@@ -520,7 +521,7 @@ function checkLine(line: NewLine): void {
 }
 
 function checkBillTo(billTo: BillTo): void {
-  if (billTo.name.trim() === "") {
+  if (typeof billTo.name !== "string" || billTo.name.trim() === "" || billTo.name.trim().length > NAME_MAX) {
     throw new ValidationError("An invoice is addressed to a name.");
   }
 
