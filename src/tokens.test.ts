@@ -1,7 +1,16 @@
-import { test, assert, equal, throws } from "@elements/app";
+import { NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
+import { createHmac } from "#crypto";
 import { configure } from "./configure";
 import { SECRET, draft, sent, setUp } from "./fixtures";
+import payLoad from "./pages/pay";
 import { findInvoiceByToken, invoiceToken } from "./tokens";
+
+const RESPONSE = {} as unknown as Response;
+
+/* A request for the public page of the invoice a token names. */
+function request(token: string): Request {
+  return { params: { token }, query: {}, headers: {} } as unknown as Request;
+}
 
 /* The same token with one character of its signature changed. */
 function tampered(token: string): string {
@@ -85,5 +94,32 @@ test("public link", () => {
     assert(throws(() => invoiceToken(id)).message.includes("tokenSecret"), "invoiceToken");
     assert(throws(() => findInvoiceByToken(`${id}.abc`)).message.includes("tokenSecret"), "findInvoiceByToken");
     equal(SECRET.length > 0, true);
+  });
+
+  test("with no tokenSecret, or one of only spaces, a token signed with that key opens no invoice", () => {
+    setUp();
+
+    const made = sent();
+
+    for (const tokenSecret of ["", "   ", undefined]) {
+      const forged = `${made.id}.${createHmac("sha256", tokenSecret ?? "").update(made.id).digest("base64url")}`;
+      const name = `tokenSecret ${JSON.stringify(tokenSecret)}`;
+
+      configure({ tokenSecret }, { authorize: () => true });
+
+      assert(throws(() => invoiceToken(made.id)).message.includes("tokenSecret"), `invoiceToken with ${name}`);
+      assert(throws(() => findInvoiceByToken(forged)).message.includes("tokenSecret"), `findInvoiceByToken with ${name}`);
+      assert(throws(() => payLoad(request(forged), RESPONSE)).message.includes("tokenSecret"), `the pay page with ${name}`);
+      assert(throws(() => findInvoiceByToken(`${made.id}.`)).message.includes("tokenSecret"), "an empty signature");
+      equal(findInvoiceByToken(""), null);
+
+      // The same token opens nothing once the app has a secret, and the
+      // invoice's own token still opens it.
+      setUp();
+
+      equal(findInvoiceByToken(forged), null);
+      assert(throws(() => payLoad(request(forged), RESPONSE)) instanceof NotFoundError, "the pay page is not found");
+      equal(payLoad(request(invoiceToken(made.id)), RESPONSE).invoice.id, made.id);
+    }
   });
 });

@@ -288,7 +288,7 @@ export async function askToSendAsync(data: InvoiceEmailData): Promise<boolean> {
  * @server
  */
 export function tokenSecret(): string {
-  if (options.tokenSecret === "") {
+  if (typeof options.tokenSecret !== "string" || options.tokenSecret.trim() === "") {
     throw new Error(
       "@elements/accounting-invoices: pass tokenSecret to accountingInvoices.configure() to make the public link of an invoice.",
     );
