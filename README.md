@@ -67,6 +67,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/invoices/list/template.ehtml
+import "#app/shared/styles/page.css";
 import type { InvoicesData } from "@elements/accounting-invoices/pages/invoices";
 import { Invoices } from "@elements/accounting-invoices/pages/invoices/template";
 
