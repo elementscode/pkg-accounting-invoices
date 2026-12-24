@@ -180,7 +180,7 @@ The package awaits each hook. Each `on` hook runs inside the package's
 
 | Hook | Type | When the package calls it |
 |---|---|---|
-| `authorize` | `(action: AccountingInvoicesAction) => boolean \| Promise<boolean>` | First in every `load` but the public page's, and first in every `@rpc` function, for a signed-in user. Only `true` allows. Any other answer, or no hook, is a `ForbiddenError`. With nobody signed in the package throws the `ForbiddenError` itself and does not call the hook. An error the hook throws is thrown on unchanged. |
+| `authorize` | `(action: AccountingInvoicesAction) => boolean \| Promise<boolean>` | First in every `load` but the public page's, and first in every `@rpc` function, for a signed-in user. Only `true` allows. Any other answer, or no hook, is a `ForbiddenError`. With nobody signed in the package throws an `AuthError` itself and does not call the hook. An error the hook throws is thrown on unchanged. |
 | `billTo` | `(clientId: string) => BillTo \| null \| Promise<BillTo \| null>` | In `issueInvoice`. The answer is copied onto the invoice. Null keeps the draft's. |
 | `onIssued` | `(invoice: InvoiceWithLines) => unknown` | A draft was issued. |
 | `onPaid` | `(payment: Payment, invoice: InvoiceWithLines) => unknown` | A payment was recorded. `invoice` already counts it. |

@@ -1,4 +1,4 @@
-import { ForbiddenError, NotFoundError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
+import { AuthError, NotFoundError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
 import { BUSINESS, LINES, SECRET, draft, newClientId, sent, setUp } from "./fixtures";
 import { InvoiceWithLines, PaymentMethod } from "./models";
@@ -106,8 +106,8 @@ test("nobody signed in", () => {
     for (const [name, call] of calls) {
       const err = throws(call);
 
-      assert(err instanceof ForbiddenError, `${name} threw ${err}`);
-      equal(err.message, "", `${name} refuses with a bare ForbiddenError`);
+      assert(err instanceof AuthError, `${name} threw ${err}`);
+      equal((err as Error & { statusCode?: number }).statusCode, 401, `${name} is a 401`);
     }
 
     equal(asked, 0, "the hook was never asked");

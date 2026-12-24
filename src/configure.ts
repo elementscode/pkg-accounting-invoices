@@ -1,4 +1,4 @@
-import { ForbiddenError, session } from "@elements/app";
+import { AuthError, ForbiddenError, session } from "@elements/app";
 import {
   AccountingInvoicesAction,
   BillTo,
@@ -142,8 +142,9 @@ const PUBLIC_ACTIONS: readonly AccountingInvoicesAction[] = [];
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
  * The package decides: no hook, false, nothing or any other answer is a
- * ForbiddenError. With nobody signed in it is a ForbiddenError before the
- * hook is called. An error the hook throws is thrown on unchanged. A call
+ * ForbiddenError. With nobody signed in it is an AuthError before the hook
+ * is called, the error that sends a person to sign in. An error the hook
+ * throws is thrown on unchanged. A call
  * of `authorize(action)` runs authorizeAsync, which the build awaits, so a
  * hook that reads the user's roles from the database refuses before
  * anything is loaded or written.
@@ -163,8 +164,10 @@ export function authorize(action: AccountingInvoicesAction): void {
 export async function authorizeAsync(action: AccountingInvoicesAction): Promise<void> {
   // The hook never decides for nobody: a hook that allows everything, or
   // one that compares two ids that are both null, still opens nothing.
+  // Nobody is AuthError, which an app turns into its sign-in page.
+  // ForbiddenError is for a signed-in user who may not.
   if (!session.isLoggedIn() && !PUBLIC_ACTIONS.includes(action)) {
-    throw new ForbiddenError();
+    throw new AuthError();
   }
 
   // The one message kept says what an app with no hook has to do.
