@@ -257,6 +257,48 @@ export interface PrintedInvoice extends Pick<
   payments: PrintedPayment[];
 }
 
+/** The most characters an email address holds. */
+export const EMAIL_MAX = 254;
+
+/**
+ * True for text that is one email address: at most EMAIL_MAX characters,
+ * one "@" with text on both sides, and no comma, semicolon, angle bracket,
+ * space or control character. It returns false for any other value, so
+ * "a@x.test, b@y.test" is not sent as one invoice to two addresses. The
+ * length is checked first, and the text is then read once.
+ */
+export function isMailbox(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > EMAIL_MAX) {
+    return false;
+  }
+
+  let at = -1;
+
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    const code = value.charCodeAt(index);
+
+    // Control characters, the space, DEL, and the spaces above ASCII.
+    if (code <= 32 || code === 127 || char.trim() === "") {
+      return false;
+    }
+
+    if (char === "," || char === ";" || char === "<" || char === ">") {
+      return false;
+    }
+
+    if (char === "@") {
+      if (at !== -1) {
+        return false;
+      }
+
+      at = index;
+    }
+  }
+
+  return at > 0 && at < value.length - 1;
+}
+
 /**
  * The printed parts of an invoice, each field copied by name. A payment's
  * note, the client's id, a line's source and every row id stay behind.

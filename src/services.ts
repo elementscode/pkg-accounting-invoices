@@ -34,6 +34,7 @@ import {
   invoiceNumber,
   invoiceState,
   isDay,
+  isMailbox,
   receivablesOf,
   todayOn,
 } from "./models";
@@ -521,6 +522,12 @@ function checkLine(line: NewLine): void {
 function checkBillTo(billTo: BillTo): void {
   if (billTo.name.trim() === "") {
     throw new ValidationError("An invoice is addressed to a name.");
+  }
+
+  // The invoice is emailed to this address, so it is one mailbox: a list
+  // of two would send the invoice to both.
+  if (given(billTo.email) !== null && !isMailbox(given(billTo.email))) {
+    throw new ValidationError("The billing email is one address, such as ap@example.com.");
   }
 }
 

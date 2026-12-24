@@ -1,5 +1,5 @@
 import { accountingInvoicesOptions } from "./configure";
-import { InvoiceEmailData, InvoiceWithLines, formatDay, formatMoney, invoiceNumber } from "./models";
+import { InvoiceEmailData, InvoiceWithLines, formatDay, formatMoney, invoiceNumber, isMailbox } from "./models";
 import { invoiceToken } from "./tokens";
 
 /* "for $1,750.00 is due Dec 2, 2026", and with no due day "for $1,750.00 is ready". */
@@ -32,7 +32,8 @@ export function invoiceEmailData(invoice: InvoiceWithLines, sentAt: Date = new D
   const number = invoiceNumber(invoice.number, options.numberPrefix);
 
   return {
-    to: invoice.billToEmail,
+    // One mailbox or nobody: a stored value that is not one address is not sent to.
+    to: isMailbox(invoice.billToEmail) ? invoice.billToEmail : null,
     name: invoice.billToName,
     subject: `Invoice ${number} from ${options.business.name}`,
     summary: `Invoice ${number} from ${options.business.name} ${amountAndDue(invoice)}.`,
