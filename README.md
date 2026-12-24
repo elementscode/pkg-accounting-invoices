@@ -39,18 +39,39 @@ working default: see Configuration.
 ### Setup
 
 ```ts setup/packages.ts
-import { session } from "@elements/app";
 import config from "#config";
 import * as accountingInvoices from "@elements/accounting-invoices";
+import { AccountingInvoicesAction } from "@elements/accounting-invoices/models";
+import * as auth from "@elements/auth";
 
-accountingInvoices.configure(config.accountingInvoices, {
-  authorize: () => session.isLoggedIn(),
-});
+function authorize(action: AccountingInvoicesAction): boolean {
+  switch (action) {
+    case AccountingInvoicesAction.Read:
+      auth.requireRoles(["staff"]);
+
+      return true;
+
+    case AccountingInvoicesAction.Manage:
+    case AccountingInvoicesAction.Send:
+    case AccountingInvoicesAction.RecordPayment:
+    case AccountingInvoicesAction.Void:
+      auth.requireRoles(["staff", "finance"]);
+
+      return true;
+
+    default:
+      return false;
+  }
+}
+
+accountingInvoices.configure(config.accountingInvoices, { authorize });
 ```
 
-`authorize` is required. No page starts an invoice: the app calls
-`createInvoice` (see API), and a person changes the draft's lines on the
-page of the invoice.
+`authorize` is required. `auth.requireRoles` reads the signed-in user's
+roles from the app's users table and throws unless the user has each one.
+The package asks the hook only about a signed-in user. No page starts an
+invoice: the app calls `createInvoice` (see API), and a person changes the
+draft's lines on the page of the invoice.
 
 ### Routes
 
@@ -159,7 +180,7 @@ The package awaits each hook. Each `on` hook runs inside the package's
 
 | Hook | Type | When the package calls it |
 |---|---|---|
-| `authorize` | `(action: AccountingInvoicesAction) => boolean \| Promise<boolean>` | First in every `load` but the public page's, and first in every `@rpc` function. Only `true` allows. Any other answer, or no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. |
+| `authorize` | `(action: AccountingInvoicesAction) => boolean \| Promise<boolean>` | First in every `load` but the public page's, and first in every `@rpc` function, for a signed-in user. Only `true` allows. Any other answer, or no hook, is a `ForbiddenError`. With nobody signed in the package throws the `ForbiddenError` itself and does not call the hook. An error the hook throws is thrown on unchanged. |
 | `billTo` | `(clientId: string) => BillTo \| null \| Promise<BillTo \| null>` | In `issueInvoice`. The answer is copied onto the invoice. Null keeps the draft's. |
 | `onIssued` | `(invoice: InvoiceWithLines) => unknown` | A draft was issued. |
 | `onPaid` | `(payment: Payment, invoice: InvoiceWithLines) => unknown` | A payment was recorded. `invoice` already counts it. |
@@ -237,7 +258,7 @@ import { email, getAppUrl } from "@elements/app";
 import InvoiceEmail from "#app/emails/invoice";
 
 accountingInvoices.configure(config.accountingInvoices, {
-  authorize: () => session.isLoggedIn(),
+  authorize,
   sendInvoice: (data) => {
     if (data.to === null) {
       return false;
@@ -306,7 +327,8 @@ functions that only compute, such as `invoiceNumber`, `invoiceState`,
 ## Permissions
 
 The `load` of the `pay` page calls no `authorize`: the signed token is the
-permission.
+permission, and it is the one function a person reaches without signing in.
+Every action below needs a signed-in user.
 
 | `AccountingInvoicesAction` | Functions that pass it to `authorize` |
 |---|---|
