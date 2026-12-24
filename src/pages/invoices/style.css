@@ -54,11 +54,14 @@
 
   /* Each column has a set width and the client takes the rest, so no
      column changes width as the page loads or from one page to the next.
-     A client's name too long for its column ends in an ellipsis. */
+     A client's name too long for its column ends in an ellipsis. The set
+     widths add up to 50.5rem, so the least width of the table leaves the
+     client 12rem: on a narrow screen the table scrolls with the client in
+     it, where a least width of 50rem left the client no width at all. */
   .accounting-invoices-table > table {
     table-layout: fixed;
     width: 100%;
-    min-width: 50rem;
+    min-width: 62.5rem;
   }
 
   .accounting-invoices-col-number {
