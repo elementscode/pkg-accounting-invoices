@@ -2,9 +2,18 @@
 
 @layer templates {
   /* The page is as wide as the sheet of the invoice, so the buttons sit
-     over the sheet they act on. */
+     over the sheet they act on, and it is in the middle of the page. */
   .accounting-invoices-invoice {
+    width: 100%;
     max-width: 52rem;
+    margin-inline: auto;
+  }
+
+  /* The fields of a draft's lines are as wide as their card, as the table
+     of lines under them is. The class is written twice so this rule holds
+     whichever of the two stylesheets the browser reads last. */
+  .accounting-invoices-editor.accounting-invoices-editor :is(.form-section, .form-footer) {
+    --form-section-fields: 100%;
   }
 
   /* The buttons for the invoice, and under them one line for its public
