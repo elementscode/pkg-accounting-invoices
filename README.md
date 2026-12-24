@@ -330,13 +330,13 @@ task's id.
 | `lines` | `invoiceId` (deleted with its draft), `position` (unique on an invoice, from 1), `description`, `quantity` (`numeric(12,2)`, above zero), `unitPriceCents` (zero or more), `amountCents` (generated), and `source` with `sourceId`, both null or both set |
 | `payments` | `invoiceId`, `paidOn`, `amountCents` (above zero), `method`, `note` |
 
-## Enums
+## Values
 
 Each is exported from `@elements/accounting-invoices/models`.
 
-| Postgres type | TypeScript `enum` | Values |
+| Column | TypeScript `enum` | Values |
 |---|---|---|
-| `accountingInvoices.invoiceStatus` | `InvoiceStatus` | `draft`, `sent`, `void` |
-| `accountingInvoices.paymentMethod` | `PaymentMethod` | `bankTransfer`, `check`, `card`, `cash`, `other` |
+| `invoices.status` | `InvoiceStatus` | `draft`, `sent`, `void` |
+| `payments.method` | `PaymentMethod` | `bankTransfer`, `check`, `card`, `cash`, `other` |
 | not a column | `InvoiceState` | `draft`, `open`, `partlyPaid`, `paid`, `overdue`, `void`, from `invoiceState(invoice, today)` |
 | not a column | `AgingBucket` | `current`, `days1to30`, `days31to60`, `over60`, from `agingBucket(dueOn, today)` |

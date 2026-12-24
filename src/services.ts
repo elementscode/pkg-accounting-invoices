@@ -97,13 +97,13 @@ function invoiceRows(where: Sql): Sql {
       paid.cents::float8 as paidCents,
       (
         case
-          when i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus then billed.cents - paid.cents
+          when i.status = ${InvoiceStatus.Sent} then billed.cents - paid.cents
           else 0
         end
       )::float8 as balanceCents,
       (
         case
-          when i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus
+          when i.status = ${InvoiceStatus.Sent}
             and paid.cents >= billed.cents
             then paid.lastOn
         end
@@ -247,7 +247,7 @@ export const INVOICES_PAGE = 50;
 /* A sent invoice whose payments do not reach its total, as a condition of
    invoiceRows. It is isOwed() in SQL. */
 function owedCondition(): Sql {
-  return sql`i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus and billed.cents > paid.cents`;
+  return sql`i.status = ${InvoiceStatus.Sent} and billed.cents > paid.cents`;
 }
 
 /* The condition of a tab of the invoices page, on the day today. Each is
@@ -255,13 +255,13 @@ function owedCondition(): Sql {
 function tabCondition(tab: InvoiceTab, today: string): Sql {
   switch (tab) {
     case "draft":
-      return sql`i.status = ${InvoiceStatus.Draft}::accountingInvoices.invoiceStatus`;
+      return sql`i.status = ${InvoiceStatus.Draft}`;
 
     case "void":
-      return sql`i.status = ${InvoiceStatus.Void}::accountingInvoices.invoiceStatus`;
+      return sql`i.status = ${InvoiceStatus.Void}`;
 
     case "paid":
-      return sql`i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus and billed.cents <= paid.cents`;
+      return sql`i.status = ${InvoiceStatus.Sent} and billed.cents <= paid.cents`;
 
     case "overdue":
       return sql`${owedCondition()} and i.dueOn < ${today}::date`;
@@ -334,7 +334,7 @@ export function listInvoicesPage(filter: InvoiceListFilter = {}, page: number = 
       count(*)::int as total,
       coalesce(
         sum(matched.totalCents) filter (
-          where matched.status <> ${InvoiceStatus.Void}::accountingInvoices.invoiceStatus
+          where matched.status <> ${InvoiceStatus.Void}
         ),
         0
       )::float8 as totalCents,
@@ -457,7 +457,7 @@ export function invoicedByMonth(fromOn: string, toOn: string): MonthInvoiced[] {
       interval '1 month'
     ) as months (startsOn)
     left join accountingInvoices.invoices i
-      on i.status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus
+      on i.status = ${InvoiceStatus.Sent}
       and i.issuedOn >= ${from}::date
       and i.issuedOn <= ${to}::date
       and date_trunc('month', i.issuedOn::timestamp) = months.startsOn
@@ -854,7 +854,7 @@ export function issueInvoice(id: string, issuedOn?: string): InvoiceWithLines {
     db.query`
       update accountingInvoices.invoices
       set
-        status = ${InvoiceStatus.Sent}::accountingInvoices.invoiceStatus,
+        status = ${InvoiceStatus.Sent},
         issuedOn = ${day}::date,
         dueOn = ${dueOn}::date,
         sentAt = now()
@@ -919,7 +919,7 @@ export function recordPayment(input: NewPayment): InvoiceWithLines {
         ${invoice.id},
         ${paidOn}::date,
         ${input.amountCents},
-        ${input.method}::accountingInvoices.paymentMethod,
+        ${input.method},
         ${given(input.note)}
       )
       returning id
@@ -962,7 +962,7 @@ export function voidInvoice(id: string): InvoiceWithLines {
     db.query`
       update accountingInvoices.invoices
       set
-        status = ${InvoiceStatus.Void}::accountingInvoices.invoiceStatus,
+        status = ${InvoiceStatus.Void},
         voidedAt = now()
       where id = ${id}
     `;

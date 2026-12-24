@@ -1,7 +1,9 @@
 /**
  * What the database stores about an invoice that its payments cannot tell.
  * Paid is not here: an invoice is paid when its payments add up to its
- * total, which `invoiceState` works out.
+ * total, which `invoiceState` works out. The values are the ones the check
+ * constraint invoicesStatusCheck allows in accountingInvoices.invoices.status,
+ * and a test compares the two lists.
  */
 export enum InvoiceStatus {
   Draft = "draft",
@@ -30,7 +32,11 @@ export enum InvoiceState {
   Void = "void",
 }
 
-/** How a payment arrived. */
+/**
+ * How a payment arrived. The values are the ones the check constraint
+ * paymentsMethodCheck allows in accountingInvoices.payments.method, and a
+ * test compares the two lists.
+ */
 export enum PaymentMethod {
   BankTransfer = "bankTransfer",
   Check = "check",

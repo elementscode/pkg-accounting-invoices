@@ -13,27 +13,6 @@
 
 create schema if not exists accountingInvoices;
 
--- What payments cannot tell about an invoice. draft is an invoice a person
--- is still writing. sent is an invoice that was issued to the client. void
--- is an issued invoice that was cancelled. Paid is not here: an invoice is
--- paid when its payments add up to its total.
-do $$
-begin
-  create type accountingInvoices.invoiceStatus as enum ('draft', 'sent', 'void');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- How a payment arrived.
-do $$
-begin
-  create type accountingInvoices.paymentMethod as enum ('bankTransfer', 'check', 'card', 'cash', 'other');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
 create or replace function accountingInvoices.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -76,7 +55,15 @@ create table if not exists accountingInvoices.invoices (
 
   -- The day payment is due. A draft may have none yet.
   dueOn date,
-  status accountingInvoices.invoiceStatus not null default 'draft',
+
+  -- What payments cannot tell about an invoice. draft is an invoice a person
+  -- is still writing. sent is an invoice that was issued to the client. void
+  -- is an issued invoice that was cancelled. Paid is not here: an invoice is
+  -- paid when its payments add up to its total. The list is the values of
+  -- InvoiceStatus in src/models.ts.
+  status text not null default 'draft' constraint invoicesStatusCheck check (
+    status in ('draft', 'sent', 'void')
+  ),
   sentAt timestamptz,
   voidedAt timestamptz,
 
@@ -176,7 +163,12 @@ create table if not exists accountingInvoices.payments (
   -- The day the money arrived.
   paidOn date not null,
   amountCents bigint not null,
-  method accountingInvoices.paymentMethod not null,
+
+  -- How a payment arrived. The list is the values of PaymentMethod in
+  -- src/models.ts.
+  method text not null constraint paymentsMethodCheck check (
+    method in ('bankTransfer', 'check', 'card', 'cash', 'other')
+  ),
 
   -- A check number, a bank reference or any other words about the payment.
   note text,
