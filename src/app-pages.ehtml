@@ -5,8 +5,8 @@ import { Invoices } from "./pages/invoices/template";
 
 /**
  * The invoices page as an app's page places it, with the links written
- * where the template is used. The tests draw it, so the form the README
- * shows an app is one that compiles.
+ * where the template is used, each as a function. The README's pages pass
+ * null for client and pay, and the tests draw both forms.
  */
 <AppInvoices (data: InvoicesData)>
   <Invoices
