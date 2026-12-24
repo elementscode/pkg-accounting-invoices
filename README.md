@@ -17,7 +17,7 @@ elements install @elements/accounting-invoices
 
 ```jsoc config.jsoc
 accountingInvoices: {
-  tokenSecret: env("INVOICE_TOKEN_SECRET", "development-only-invoice-link-secret"),
+  tokenSecret: env!("INVOICE_TOKEN_SECRET"),
   business: {
     name: "Acme Studio",
     lines: ["100 Main Street", "Portland, OR 97205"],
@@ -25,8 +25,12 @@ accountingInvoices: {
 },
 ```
 
-`tokenSecret` signs the link a client opens, and Send refuses while it is
-empty. In production set `INVOICE_TOKEN_SECRET` to a long random value.
+```text config/env/development.env
+INVOICE_TOKEN_SECRET=development-only-invoice-link-secret
+```
+
+`tokenSecret` signs the link a client opens. A deploy must set
+`INVOICE_TOKEN_SECRET`, to a long random value, or the build fails.
 `business` is the sender printed on every invoice. Every other key has a
 working default: see Configuration.
 
