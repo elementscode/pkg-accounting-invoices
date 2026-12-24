@@ -5,6 +5,8 @@ payments received: a page that lists the invoices, a page for one invoice,
 and a public page a client opens from a signed link. Money is an integer
 number of cents.
 
+Its page: https://elements.dev/packages/@elements/accounting-invoices
+
 ## Integration
 
 ### Install
@@ -144,8 +146,8 @@ export function postPaid(payment: Payment, invoice: InvoiceWithLines): void {
 The `configure` call takes them as `onIssued: postIssued` and
 `onPaid: postPaid` after `authorize`.
 
-The package sends no email. Send issues the invoice and shows its link, and
-the `sendInvoice` hook emails it: see Emails. The other optional hooks are
+Send issues the invoice and shows its link, and the app's `sendInvoice` hook
+emails it: see Emails. The other optional hooks are
 `billTo`, `onVoided` and `onLineRemoved`: see Hooks.
 `elements scaffold show services` describes an app with
 `@elements/accounting-invoices`.
