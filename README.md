@@ -261,32 +261,32 @@ In development `elements logs -service job` prints each email with its link.
 A day is written `"2026-11-30"`. An id is a UUID. A parameter with no type
 below is a `string`.
 
-| Write | Result |
-|---|---|
-| `createInvoice(input: NewInvoice): InvoiceWithLines` | Makes a draft from `{ clientId, billTo, lines, dueOn?, notes?, currency? }`. `clientId` is the id of the app's own row for the client, a UUID. `billTo` is the `BillTo` under Hooks. A line is a `NewLine`: `{ description: "Design", quantity: 2, unitPriceCents: 15000, source?, sourceId? }`. |
-| `addLine(invoiceId, line: NewLine): Line`, `updateLine(id, changes: Partial<NewLine>): Line`, `removeLine(id): void` | Change the lines of a draft. `removeLine` calls `onLineRemoved`. |
-| `removeDraft(id): void` | Deletes a draft with its lines and calls `onLineRemoved` for each line. |
-| `updateInvoiceDetails(id, details: { dueOn?, notes? }): InvoiceWithLines` | Sets the due day and the notes of a draft. An empty string clears one. |
-| `issueInvoice(id, issuedOn?): InvoiceWithLines` | Makes a draft a sent invoice, today when no day is given. `dueOn` is the draft's, or `issuedOn` plus `termsDays`. Calls `billTo` and `onIssued`, and not the `sendInvoice` hook: the `@rpc` function `sendInvoice` does. |
-| `recordPayment(input: NewPayment): InvoiceWithLines` | Records a payment the business has already received and calls `onPaid`. It charges no card. `NewPayment` is `{ invoiceId, amountCents: 30000, method: PaymentMethod.Check, paidOn?, note? }`. |
-| `voidInvoice(id): InvoiceWithLines` | Makes a sent invoice with no payment void and calls `onVoided`. |
+| Write | Result | Access |
+|---|---|---|
+| `createInvoice(input: NewInvoice): InvoiceWithLines` | Makes a draft from `{ clientId, billTo, lines, dueOn?, notes?, currency? }`. `clientId` is the id of the app's own row for the client, a UUID. `billTo` is the `BillTo` under Hooks. A line is a `NewLine`: `{ description: "Design", quantity: 2, unitPriceCents: 15000, source?, sourceId? }`. | the caller authorizes |
+| `addLine(invoiceId, line: NewLine): Line`, `updateLine(id, changes: Partial<NewLine>): Line`, `removeLine(id): void` | Change the lines of a draft. `removeLine` calls `onLineRemoved`. | the caller authorizes |
+| `removeDraft(id): void` | Deletes a draft with its lines and calls `onLineRemoved` for each line. | the caller authorizes |
+| `updateInvoiceDetails(id, details: { dueOn?, notes? }): InvoiceWithLines` | Sets the due day and the notes of a draft. An empty string clears one. | the caller authorizes |
+| `issueInvoice(id, issuedOn?): InvoiceWithLines` | Makes a draft a sent invoice, today when no day is given. `dueOn` is the draft's, or `issuedOn` plus `termsDays`. Calls `billTo` and `onIssued`, and not the `sendInvoice` hook: the `@rpc` function `sendInvoice` does. | the caller authorizes |
+| `recordPayment(input: NewPayment): InvoiceWithLines` | Records a payment the business has already received and calls `onPaid`. It charges no card. `NewPayment` is `{ invoiceId, amountCents: 30000, method: PaymentMethod.Check, paidOn?, note? }`. | the caller authorizes |
+| `voidInvoice(id): InvoiceWithLines` | Makes a sent invoice with no payment void and calls `onVoided`. | the caller authorizes |
 
-| Read | Result |
-|---|---|
-| `findInvoice(id): InvoiceWithLines`, `findInvoiceByNumber(number: number): InvoiceWithLines` | One invoice with its lines and payments. `findInvoice` throws a `NotFoundError`. |
-| `listInvoices(filter?: InvoiceFilter): Invoice[]` | The invoices, the newest number first. The filter is `{ clientId?, state?, issuedFrom?, issuedTo?, today? }`. |
-| `listInvoicesPage(filter?: InvoiceListFilter, page?: number): InvoiceListPage` | One page of `INVOICES_PAGE` (50) invoices as `{ invoices, total, totalCents, balanceCents, page }`. The filter is `{ tab?, aging?, month?, clientId?, today? }`. |
-| `latestBillToName(clientId): string \| null` | The name a client's newest invoice is addressed to. |
-| `invoiceToken(id): string`, `findInvoiceByToken(token): InvoiceWithLines \| null` | Make the signed token of an invoice's public page, and find the invoice of a token. |
-| `aging(today?): Aging`, `receivables(today?): Receivables`, `owedByClient(today?): ClientOwed[]` | The amounts clients owe: by aging bucket, in total with the overdue part, and for each client. |
-| `invoicedByMonth(fromOn, toOn): MonthInvoiced[]`, `paymentsBetween(fromOn, toOn): Payment[]` | The sent invoices of each issue month, and the payments of a range of days. |
+| Read | Result | Access |
+|---|---|---|
+| `findInvoice(id): InvoiceWithLines`, `findInvoiceByNumber(number: number): InvoiceWithLines` | One invoice with its lines and payments. `findInvoice` throws a `NotFoundError`. | the caller authorizes |
+| `listInvoices(filter?: InvoiceFilter): Invoice[]` | The invoices, the newest number first. The filter is `{ clientId?, state?, issuedFrom?, issuedTo?, today? }`. | the caller authorizes |
+| `listInvoicesPage(filter?: InvoiceListFilter, page?: number): InvoiceListPage` | One page of `INVOICES_PAGE` (50) invoices as `{ invoices, total, totalCents, balanceCents, page }`. The filter is `{ tab?, aging?, month?, clientId?, today? }`. | the caller authorizes |
+| `latestBillToName(clientId): string \| null` | The name a client's newest invoice is addressed to. | the caller authorizes |
+| `invoiceToken(id): string`, `findInvoiceByToken(token): InvoiceWithLines \| null` | Make the signed token of an invoice's public page, and find the invoice of a token. | the caller authorizes |
+| `aging(today?): Aging`, `receivables(today?): Receivables`, `owedByClient(today?): ClientOwed[]` | The amounts clients owe: by aging bucket, in total with the overdue part, and for each client. | the caller authorizes |
+| `invoicedByMonth(fromOn, toOn): MonthInvoiced[]`, `paymentsBetween(fromOn, toOn): Payment[]` | The sent invoices of each issue month, and the payments of a range of days. | the caller authorizes |
 
-| `@rpc` function | Result |
-|---|---|
-| `saveLine(invoiceId, line: NewLine & { id?: string }): InvoiceWithLines`, `deleteLine(invoiceId, lineId): InvoiceWithLines` | Add, change or remove a line of a draft. |
-| `deleteDraft(id): void`, `saveInvoiceDetails(id, details): InvoiceWithLines` | The `@rpc` forms of `removeDraft` and `updateInvoiceDetails`. |
-| `sendInvoice(id): SentInvoice` | Issues a draft, then calls the `sendInvoice` hook. On a sent invoice it only calls the hook. The answer is `{ invoice, token, emailed }`. |
-| `addPayment(input: NewPayment): InvoiceWithLines`, `voidSentInvoice(id): InvoiceWithLines` | The `@rpc` forms of `recordPayment` and `voidInvoice`. |
+| `@rpc` function | Result | Access |
+|---|---|---|
+| `saveLine(invoiceId, line: NewLine & { id?: string }): InvoiceWithLines`, `deleteLine(invoiceId, lineId): InvoiceWithLines` | Add, change or remove a line of a draft. | checks access itself |
+| `deleteDraft(id): void`, `saveInvoiceDetails(id, details): InvoiceWithLines` | The `@rpc` forms of `removeDraft` and `updateInvoiceDetails`. | checks access itself |
+| `sendInvoice(id): SentInvoice` | Issues a draft, then calls the `sendInvoice` hook. On a sent invoice it only calls the hook. The answer is `{ invoice, token, emailed }`. | checks access itself |
+| `addPayment(input: NewPayment): InvoiceWithLines`, `voidSentInvoice(id): InvoiceWithLines` | The `@rpc` forms of `recordPayment` and `voidInvoice`. | checks access itself |
 
 The database refuses these changes, and the function throws:
 
@@ -306,8 +306,7 @@ functions that only compute, such as `invoiceNumber`, `invoiceState`,
 ## Permissions
 
 The `load` of the `pay` page calls no `authorize`: the signed token is the
-permission. A function with no `@rpc` build tag, such as `createInvoice`,
-calls none either.
+permission.
 
 | `AccountingInvoicesAction` | Functions that pass it to `authorize` |
 |---|---|
