@@ -105,6 +105,15 @@
     }
   }
 
+  /* A filter that is set keeps the width of its words. On a phone the
+     toolbar makes each of its filters as wide as its column, which is
+     right for a select and draws a chip as a bar. The three classes
+     outrank the toolbar's rule. */
+  .accounting-invoices-list .accounting-invoices-chips .accounting-invoices-chip {
+    justify-self: start;
+    width: auto;
+  }
+
   .accounting-invoices-number {
     font-variant-numeric: tabular-nums;
     font-weight: var(--weight-medium);

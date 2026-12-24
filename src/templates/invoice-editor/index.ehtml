@@ -803,24 +803,27 @@ function amountWords(page: InvoicePage, data: InvoiceData): string {
       triggers=".accounting-invoices-bar-pay"
       finalFocus={() => barFocus("pay")}
     >
-      <form class="stack is-lg" onsubmit={() => onPay(page)}>
-        <FormSection>
-          <Field label="Day received">
-            <Input name="paidOn" type="date" value={page.payment.paidOn} required />
-          </Field>
+      <form class="accounting-invoices-payment" onsubmit={() => onPay(page)}>
+        <!-- The section is alone in this box, so it ends at its last field. -->
+        <div>
+          <FormSection>
+            <Field label="Day received">
+              <Input name="paidOn" type="date" value={page.payment.paidOn} required />
+            </Field>
 
-          <Field label="Amount">
-            <Input name="amount" value={page.payment.amount} inputmode="decimal" required />
-          </Field>
+            <Field label="Amount">
+              <Input name="amount" value={page.payment.amount} inputmode="decimal" required />
+            </Field>
 
-          <Field label="Method">
-            <NativeSelect name="method" value={page.payment.method} options={METHODS} />
-          </Field>
+            <Field label="Method">
+              <NativeSelect name="method" value={page.payment.method} options={METHODS} />
+            </Field>
 
-          <Field label="Note" description="A check number or a bank reference.">
-            <Input name="note" value={page.payment.note} />
-          </Field>
-        </FormSection>
+            <Field label="Note" description="A check number or a bank reference.">
+              <Input name="note" value={page.payment.note} />
+            </Field>
+          </FormSection>
+        </div>
 
         <p class="accounting-invoices-form-error is-two-lines" role="alert">{page.payment.error}</p>
 

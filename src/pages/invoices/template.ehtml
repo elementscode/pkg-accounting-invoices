@@ -268,12 +268,14 @@ function tabValue(state: InvoiceTab): string {
         e:if={chips(data).length > 0}
         slot="toolbar"
         role="group"
+        class="accounting-invoices-chips"
         label="The filters that are set"
         summary={count(data.total)}
       >
         <BadgeLink
           e:for={chip of chips(data)}
           href={chip.href}
+          class="accounting-invoices-chip"
           variant="neutral"
           icon="inline-end"
           aria-label={`Remove the filter ${chip.label}`}

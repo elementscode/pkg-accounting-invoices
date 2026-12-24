@@ -68,6 +68,15 @@
     }
   }
 
+  /* The form of the payment dialog: its fields, the line for a refused
+     payment and the buttons, with one small gap between them. The line
+     keeps two lines of height, so a message moves no button. */
+  .accounting-invoices-payment {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
   /* The button reads "Add line" or "Save line". It is as wide as the wider
      of the two, so the button beside it stays where it is. */
   .accounting-invoices-line-save {
