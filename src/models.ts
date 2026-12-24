@@ -1,3 +1,5 @@
+import { isEmailAddress } from "@elements/app";
+
 /**
  * What the database stores about an invoice that its payments cannot tell.
  * Paid is not here: an invoice is paid when its payments add up to its
@@ -266,9 +268,13 @@ export const EMAIL_MAX = 254;
  * space or control character. It returns false for any other value, so
  * "a@x.test, b@y.test" is not sent as one invoice to two addresses. The
  * length is checked first, and the text is then read once.
+ *
+ * `isEmailAddress` of `@elements/app` decides that the text is one mailbox.
+ * It allows a name with the address, as in "Ada <a@x.test>", and a billing
+ * email is the address alone, so the characters are checked here as well.
  */
 export function isMailbox(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > EMAIL_MAX) {
+  if (typeof value !== "string" || value.length > EMAIL_MAX || !isEmailAddress(value)) {
     return false;
   }
 
