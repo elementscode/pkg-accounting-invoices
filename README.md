@@ -1,3 +1,5 @@
+![The invoices page: totals owed by age, current to over 60 days, and a table of invoices with client, issue and due dates, state, total and balance.](.github/accounting-invoices.png)
+
 # @elements/accounting-invoices
 
 The invoices a business sends to its clients, with their lines and the
@@ -5,7 +7,13 @@ payments received: a page that lists the invoices, a page for one invoice,
 and a public page a client opens from a signed link. Money is an integer
 number of cents.
 
-Its page: https://elements.dev/packages/@elements/accounting-invoices
+Install [Elements](https://elements.dev), then add this package to your app:
+
+```bash Terminal
+elements install @elements/accounting-invoices
+```
+
+Or tell your agent to add `@elements/accounting-invoices` to your app.
 
 ## Integration
 
